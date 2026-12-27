@@ -1,0 +1,14 @@
+/* the rules as a plain library for town.py */
+typedef unsigned char u8; typedef unsigned int u32; typedef unsigned long long u64;
+void* memcpy(void*d,const void*s,u64 n){u8*a=d;const u8*b=s;while(n--)*a++=*b++;return d;}
+void* memset(void*d,int c,u64 n){u8*a=d;while(n--)*a++=(u8)c;return d;}
+#include "../family.h"
+#define X __declspec(dllexport)
+X Per* people(void){return P;} X int* count(void){return &nP;} X int* boost(void){return &f_boost;} X int pairs(void){return nM;}
+X void reset(u64 seed){nP=nM=0;f_boost=0;f_seed=seed*0x9e3779b97f4a7c15ull|1;}
+X int add(u64 id){return (int)(add_per(id)-P);}
+X void t_tidy(int h){tidy(h);} X int t_half(int h){half_pass(h);return g_marry;} X void t_day(int h,int f,int*o){day_pass(h,f);o[0]=g_court;o[1]=g_part;o[2]=g_conc;}
+X void t_life(int h,int f,int*o){life_day(h,f);o[0]=g_div;o[1]=g_aff;} X int t_old(int*o,int c){return old_list(o,c);} X int t_kin(int a,int b){return kin(&P[a],&P[b]);} X double t_mood(int i){return family_mood(&P[i]);} X int t_dies(int m){return mother_dies(&P[m]);}
+X void t_set(double b,double m,double o){s_birth=b;s_marry=m;s_old=o;}
+X int t_due(int h,int cap,int*o){return due_list(h,cap,o);} X int t_origin(int m,int f){return origin(&P[m],f<0?0:&P[f]);} X int t_gen(int m,int f){return gener(&P[m],f<0?0:&P[f]);} X void t_deliver(int m,int h){delivered(&P[m],h);}
+int __stdcall DllMain(void*h,u32 w,void*r){return 1;}

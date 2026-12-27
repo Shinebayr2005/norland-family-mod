@@ -1,0 +1,48 @@
+/* Growing up, dying, skills and moods: puts the results of family.h into the game. */
+#define N_skills 0x841c4b8
+#define N_skills_data 0x84097d8
+#define N_combat 0x8408cb8
+#define N_level 0x841b318      /* get_unmodified_level */
+#define N_set_level 0x86a4f10
+#define N_set_age 0x842ccd8
+#define N_detach_mind 0x844c348
+#define N_mind_of 0x84425c8
+#define N_render 0x844ba68
+#define N_rescale 0x83fa1e8
+#define N_scale 0x83fcce8
+#define N_scale_head 0x83fddd8
+static RV combat(void){RV o=OBJ(12);return get(get(o,N_skills_data),N_combat);}
+static int level(RV s,RV c){return (int)val(ask1(ask0(s,N_skills),N_level,c));}
+/* warriors' children start with some of their parents' skill, and the game's nightly loss for peasants does not take it below that */
+static void skills(void){RV c=combat();if(!isobj(c))return;for(int i=0;i<nP;i++){Per*q=&P[i];if(!q->seen||(!q->war&&!q->cb)||!isobj(g_soul[i]))continue;int l=level(g_soul[i],c);
+  if(q->age>=18&&l<q->cb){RV n=numb(q->cb);RV*v[2]={&c,&n};ask(ask0(g_soul[i],N_skills),N_set_level,2,v);l=q->cb;}q->cmb=(u8)(l<0?0:l>255?255:l);}}
+/* the game's own way to die of old age: the trait does the rest (funeral, message, freeing the home and the work place) */
+static void die(RV s){if(isobj(s)&&val(ask0(s,N_alive))>0.5)ask1(ask0(s,N_traits),N_attach,text("dead_from_old_age"));}
+static int bury(void){int L[64],cap=g_n[1]/50;if(cap<1)cap=1;if(cap>64)cap=64;int n=old_list(L,cap);for(int i=0;i<n;i++)die(g_soul[L[i]]);return n;}
+/* ---------- family mood: one of these per person, renewed every day ---------- */
+static const struct{const char*id,*key;int v;}FM[]={{"fam_m1","mind.fam_m1",-20},{"fam_m2","mind.fam_m2",-16},{"fam_m3","mind.fam_m3",-12},{"fam_m4","mind.fam_m4",-9},{"fam_m5","mind.fam_m5",-6},{"fam_m6","mind.fam_m6",-3},
+ {"fam_m7","mind.fam_m7",2},{"fam_m8","mind.fam_m8",4},{"fam_m9","mind.fam_m9",6},{"fam_m10","mind.fam_m10",8},{"fam_m11","mind.fam_m11",10}};
+#define NFM 11
+static void mood_texts(RV m){for(int i=0;i<NFM;i++)entry(m,FM[i].key,FM[i].v<0?"Family Sorrow":"Family Happiness");
+ entry(m,"hint_mind_fam_sorrow","Family Sorrow\nGrief or worry about a spouse: a death, a parting, betrayal or a long campaign.");entry(m,"hint_mind_fam_joy","Family Happiness\nA close marriage, a wedding, a child, or a spouse back from war.");}
+static void mood_types(void){for(int i=0;i<NFM;i++){if(!has_trait_type(FM[i].id))trait_type(FM[i].id,FM[i].key);
+  if(!isobj(mood_type(FM[i].id))){RV a=text(FM[i].id),b=numb(FM[i].v),c=text(FM[i].key),d=text(FM[i].v<0?"hint_mind_fam_sorrow":"hint_mind_fam_joy");RV*v[4]={&a,&b,&c,&d};script(0x26356c0,S_,4,v);}}}
+static int g_moods_new; /* after loading: take away every family mood that does not belong */
+static void moods(void){RV t[NFM];for(int k=0;k<NFM;k++)t[k]=mood_type(FM[k].id);
+ for(int i=0;i<nP;i++){Per*q=&P[i];if(!q->seen||!isobj(g_soul[i]))continue;double m=family_mood(q),bd=1.5;int k=0;
+  if(q->age>=18)for(int j=0;j<NFM;j++){double d=FM[j].v-m;if(d<0)d=-d;if(d<bd||(d<2.1&&m<-3)){bd=d;k=j+1;}}
+  if(k==q->mm&&!g_moods_new)continue;RV md=ask0(g_soul[i],N_minds);
+  for(int j=0;j<NFM;j++)if(isobj(t[j])&&(g_moods_new||j+1==q->mm)&&j+1!=k&&K(ask1(md,N_mind_of,t[j]))!=5)ask1(md,N_detach_mind,t[j]);
+  if(k&&isobj(t[k-1])&&K(ask1(md,N_mind_of,t[k-1]))==5)ask1(md,N_attach_mind,t[k-1]);q->mm=(u8)k;}
+ g_moods_new=0;}
+/* ---------- size: children grow little by little; the game knows only one size for all of them ---------- */
+static Script o_scale;
+static RV* h_scale(void*self,void*other,RV*r,int n,RV**a){
+ RV*x=o_scale(self,other,r,n,a);if(!g_v||!g_ready)return x;S_=self;O_=other;RV me=STRUCT(self),s=ask0(get(me,0x8404778),N_basic);if(!isobj(s))return x;Fam*f=fam(s.i);if(!f||!f->kid)return x;Per*q=per(id_of(s));if(!q||q->age>=18)return x;
+ static const double G[][2]={{3,.60},{6,.70},{13,.85},{17,.97}};double k=interp(q->age,G,4);RV u=numb(k),v=numb(k<.8?k*1.04:k*.985);setvar(&me,N_scale,&u);setvar(&me,N_scale_head,&v);return x;}
+static void grow(void){for(int i=0;i<nP;i++)if(P[i].seen&&P[i].age<18&&isobj(g_soul[i])){
+  if(g_child==1&&P[i].age<17&&(g_h>>1)%2==0)ask1(g_soul[i],N_set_age,numb(P[i].age+1)); /* fast childhood: every year counts twice */
+  RV ac=ask0(g_soul[i],N_actor);if(isobj(ac)){RV c=get(ac,N_render);if(isobj(c))ask0(c,N_rescale);}}}
+/* children catch typhus half as often */
+static Script o_ill;
+static RV* h_ill(void*self,void*other,RV*r,int n,RV**a){if(g_v&&g_ready&&n>0&&isobj(*a[0])){Fam*f=whose(*a[0]);if(f&&f->kid&&rnd()<.5)return ret_undef(r);}return o_ill(self,other,r,n,a);}

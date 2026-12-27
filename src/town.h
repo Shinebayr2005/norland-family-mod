@@ -1,0 +1,152 @@
+/* Homes, work places, working hours and patrols of families. Needs the game calls of mod.c and the rules of family.h.
+   Nobody is ever left without a home or a work place by these rules: people only move to free beds or swap. */
+#define N_res 0x8498698        /* building.c_residence */
+#define N_work 0x8434008       /* building.c_workplace */
+#define N_add_res 0x8639010
+#define N_del_res 0x8633a90
+#define N_n_res 0x86346d0
+#define N_res_souls 0x8630e70
+#define N_places 0x86a63d0
+#define N_wants 0x86384d0      /* class a residence is for: 1 peasants, 2 warriors */
+#define N_owner 0x83fc3b8
+#define N_cx 0x84a8948
+#define N_cy 0x84aaaf8
+#define N_basic 0x84330b8
+#define N_build 0x84a61b8      /* building.c_construction */
+#define N_normal 0x843f3c8
+#define B_push 0x84b5498
+#define B_pop 0x86a5f80
+#define F_job_building 0xaa1610
+#define F_job_get 0xaa2a80
+#define F_job_set 0xaa4820
+#define F_job_reset 0xaa3400
+#define MAXB 1024
+static int alen(RV a){return K(a)==2&&a.p?*(int*)((u8*)a.p+0x24):0;}
+static int same_ref(RV a,RV b){return isobj(a)&&K(a)==K(b)&&a.i==b.i;}
+
+/* what the hooks need between two passes; made anew by each pass */
+typedef struct{i64 soul,res;RV s,b,ac;u8 kid,fixed,cut,rank,due;} Fam; /* the person, the home; fixed: keeps that home; cut: one working hour less; rank: patrol order */
+static Fam F[MAXP];static int nF;
+static Fam* fam(i64 s){for(int i=0;i<nF;i++)if(F[i].soul==s)return &F[i];return 0;}
+
+/* ---------- homes ---------- */
+typedef struct{RV b,r;int cap,n,wants;double x,y;} House;
+static House Ho[MAXB];static int nHo;
+static RV g_soul[MAXP];static int g_ho[MAXP]; /* by index in P: the person and the home's index in Ho, or -1 */
+static int house(RV b){if(!isobj(b))return -1;for(int i=0;i<nHo;i++)if(same_ref(Ho[i].b,b))return i;
+ RV r=get(b,N_res);if(!isobj(r)||nHo>=MAXB)return -1;RV c=get(b,N_build);if(isobj(c)&&!(val(ask0(c,N_normal))>0.5))return -1;
+ House*h=&Ho[nHo];h->b=b;h->r=r;h->cap=(int)val(ask0(b,N_places));h->n=(int)val(ask0(r,N_n_res));h->wants=(int)val(ask0(r,N_wants));h->x=val(ask0(b,N_cx));h->y=val(ask0(b,N_cy));return nHo++;}
+static void read_homes(void){
+ nHo=0;for(int i=0;i<nP;i++){g_ho[i]=-1;RV u=UNDEF;g_soul[i]=u;if(!P[i].seen)continue;g_soul[i]=soul(P[i].id);/* somebody who died a moment ago can still be in the game's list */
+  if(!isobj(g_soul[i])||!(val(ask0(g_soul[i],N_alive))>0.5)){g_soul[i]=u;P[i].seen=0;continue;}g_ho[i]=house(ask0(g_soul[i],N_home));}
+ RV w=OBJ(22),f=ask0(get(w,N_buildings),N_filter);if(!isobj(f))return;f=ask0(f,N_is_res);if(!isobj(f))return;RV a=ask0(f,N_to_array);for(int i=0,n=alen(a);i<n;i++)house(item(a,i));}
+static void leave(int i){if(g_ho[i]<0||!isobj(g_soul[i]))return;ask1(Ho[g_ho[i]].r,N_del_res,g_soul[i]);Ho[g_ho[i]].n--;g_ho[i]=-1;}
+static void enter(int i,int h){if(!isobj(g_soul[i])||h<0)return;ask1(Ho[h].r,N_add_res,g_soul[i]);Ho[h].n++;g_ho[i]=h;P[i].homeless=0;}
+static int room(int h){return Ho[h].cap-Ho[h].n;}
+static double far2(int a,int b){double x=Ho[a].x-Ho[b].x,y=Ho[a].y-Ho[b].y;return x*x+y*y;}
+static int g_moves;
+static int fits(int h,int war){return Ho[h].wants==1||(war&&Ho[h].wants==2);} /* war: both are warriors */
+/* the free place nearest to `near` with n free beds; want 0: any that fits */
+static int free_house(int near,int n,int war,int want){int b=-1;double d=0;for(int i=0;i<nHo;i++)if(room(i)>=n&&(want?Ho[i].wants==want:fits(i,war))){double e=near>=0?far2(i,near):0;if(b<0||e<d){b=i;d=e;}}return b;}
+static int bound(int i){Per*q=&P[i];return q->sp?3:q->own?2:0;} /* own: grown child living with the parents */
+/* gives a bed in house h to person i by sending a single resident to i's old bed, or to another free one */
+static int swap_in(int i,int h){
+ int best=-1;for(int j=0;j<nP;j++){if(j==i||g_ho[j]!=h||!P[j].seen||P[j].age<18||P[j].camp||bound(j)>2)continue;
+  int old=g_ho[i],ok=old>=0&&(P[j].war?Ho[old].wants==2:Ho[old].wants==1);if(!ok&&free_house(h,1,0,P[j].war?2:1)<0)continue;
+  if(best<0||bound(j)<bound(best))best=j;}
+ if(best<0)return 0;int old=g_ho[i],to=old>=0&&(P[best].war?Ho[old].wants==2:Ho[old].wants==1)?old:free_house(h,1,0,P[best].war?2:1);
+ leave(best);leave(i);enter(best,to);enter(i,h);g_moves+=2;return 1;}
+/* brings a couple under one roof: 1 done or already so */
+static int together(int a,int b){
+ if(P[a].camp||P[b].camp)return 1;int war=P[a].war&&P[b].war,kids=0;
+ int x=g_ho[a],y=g_ho[b];if(x>=0&&x==y&&fits(x,war)){
+  if(war&&Ho[x].wants==2){for(int i=0;i<nP&&!kids;i++)kids=P[i].seen&&P[i].age<18&&(P[i].mo==P[a].id||P[i].fa==P[a].id||P[i].mo==P[b].id||P[i].fa==P[b].id);
+   int h=kids?free_house(x,2,0,1):-1;if(h>=0){leave(a);leave(b);enter(a,h);enter(b,h);g_moves+=2;}} /* warriors with children take a free house */
+  return 1;}
+ int ox=x>=0&&fits(x,war),oy=y>=0&&fits(y,war);
+ if(ox&&room(x)>0){leave(b);enter(b,x);g_moves++;return 1;}
+ if(oy&&room(y)>0){leave(a);enter(a,y);g_moves++;return 1;}
+ int h=free_house(x>=0?x:y,2,war,0);if(h>=0){leave(a);leave(b);enter(a,h);enter(b,h);g_moves+=2;return 1;}
+ if(ox&&swap_in(b,x))return 1;
+ if(oy&&swap_in(a,y))return 1;
+ return 0;}
+static int roof(Per*a,Per*b){return together((int)(a-P),(int)(b-P));}
+/* divorce: the leaving one needs a bed elsewhere */
+static int part(Per*stay,Per*go){int i=(int)(go-P),h=g_ho[i];if(go->camp||h<0||h!=g_ho[stay-P])return 1;int f=go->war?free_house(h,1,0,2):-1;if(f<0)for(int k=0;k<nHo;k++)if(k!=h&&room(k)>0&&Ho[k].wants==1&&(f<0||far2(k,h)<far2(f,h)))f=k;if(f<0)return 0;leave(i);enter(i,f);return 1;}
+static int g_apart;
+static void settle(void){ /* couples first, then grown children who have not married yet */
+ g_apart=0;for(int i=0;i<nP;i++){Per*q=&P[i],*b;if(q->seen&&q->age<18&&g_ho[i]>=0)leave(i); /* children sleep at their parents' and take no bed */
+  if(q->seen&&q->sp&&q->id<q->sp&&(b=per(q->sp)))g_apart+=!together(i,(int)(b-P));}
+ for(int i=0;i<nP;i++){Per*q=&P[i];int was=q->own;q->own=0;if(!q->seen||q->age<18||q->sp||q->war||q->camp||wedded(q))continue;Per*p=here(q->mo)?per(q->mo):here(q->fa)?per(q->fa):0;if(!p||p->camp)continue;
+  int h=g_ho[p-P],x=g_ho[i];if(h<0)continue;q->own=1;if(x==h)continue;
+  if(Ho[h].wants==1&&room(h)>0){leave(i);enter(i,h);g_moves++;continue;}
+  if(was&&x>=0)continue;int f=free_house(h,1,0,1);if(f>=0&&(x<0||far2(f,h)<far2(x,h)*.5)){leave(i);enter(i,f);g_moves++;}}
+}
+
+/* ---------- work ---------- */
+typedef struct{RV ac,b,act;double x,y;} Job;static Job J[MAXP];
+static double dist2(int i,int h){double x=J[i].x-Ho[h].x,y=J[i].y-Ho[h].y;return x*x+y*y;}
+static void set_job(int i,RV act,RV b){RV*v[3]={&J[i].ac,&act,&b};script(F_job_set,toinst(&g_soul[i]),3,v);}
+#define FAR 1500.
+static int g_swaps;
+static void nearer_work(void){ /* families change places with singles who work nearer to their home; every work place keeps its number of workers */
+ g_swaps=0;for(int i=0;i<nP;i++){RV u=UNDEF;J[i].b=u;if(!P[i].seen||P[i].war||P[i].age<18||P[i].camp||!isobj(g_soul[i]))continue;J[i].ac=ask0(g_soul[i],N_actor);if(!isobj(J[i].ac))continue;
+  RV*v[1]={&J[i].ac};RV b=script(F_job_building,toinst(&g_soul[i]),1,v);if(!isobj(b)||!isobj(get(b,N_work)))continue;RV c=get(b,N_build);if(isobj(c)&&!(val(ask0(c,N_normal))>0.5))continue; /* builders stay */
+  J[i].act=script(F_job_get,toinst(&g_soul[i]),1,v);J[i].b=b;J[i].x=val(ask0(b,N_cx));J[i].y=val(ask0(b,N_cy));}
+ for(int r=3;r>=2;r--)for(int i=0;i<nP;i++){int h=g_ho[i];if(bound(i)!=r||h<0||!isobj(J[i].b))continue;double d=dist2(i,h);if(d<FAR*FAR)continue;
+  int best=-1;double bd=0;for(int j=0;j<nP;j++){if(j==i||!isobj(J[j].b)||same_ref(J[i].b,J[j].b)||bound(j)>=r)continue;double e=dist2(j,h);if(e>=d*.36)continue;if(bound(j))e+=1e12;if(best<0||e<bd){best=j;bd=e;}}
+  if(best<0)continue;RV*v[1]={&J[i].ac},*w[1]={&J[best].ac};script(F_job_reset,toinst(&g_soul[i]),1,v);script(F_job_reset,toinst(&g_soul[best]),1,w);
+  set_job(i,J[best].act,J[best].b);set_job(best,J[i].act,J[i].b);Job t=J[i];J[i].b=J[best].b;J[i].act=J[best].act;J[i].x=J[best].x;J[i].y=J[best].y;J[best].b=t.b;J[best].act=t.act;J[best].x=t.x;J[best].y=t.y;g_swaps++;}
+}
+
+/* ---------- the list for the hooks ---------- */
+static int on_patrol(int i){RV ac=ask0(g_soul[i],N_actor);if(!isobj(ac))return 0;RV*v[1]={&ac};const char*a=str(script(F_job_get,toinst(&g_soul[i]),1,v)),*b="work_patrol";while(*a&&*a==*b)a++,b++;return *a==*b;}
+static void remember(int day){ /* day: a new day has begun, so choose who looks after the children */
+ static u8 cut[MAXP],was[MAXP];if(day){for(int i=0;i<nP;i++)was[i]=P[i].seen&&P[i].war&&!P[i].camp&&isobj(g_soul[i])&&on_patrol(i);
+  for(int i=0;i<nP;i++)if(was[i])P[i].pat=g_h>>1;hours(g_h>>1,cut);for(int i=0;i<nP;i++)P[i].cut=cut[i];}
+ nF=0;for(int i=0;i<nP;i++){Per*q=&P[i];if(!q->seen||!isobj(g_soul[i]))continue;Fam*f=&F[nF++];int h=g_ho[i],kh=h;if(q->age<18){Per*c=carer(q);kh=c?g_ho[c-P]:-1;}q->hx=kh<0?-1:(int)Ho[kh].x;q->hy=kh<0?0:(int)Ho[kh].y;f->soul=g_soul[i].i;f->s=g_soul[i];f->ac=ask0(g_soul[i],N_actor);f->res=0;f->kid=q->age<18;f->cut=q->cut;f->rank=(u8)patrol_rank(q,g_h>>1);f->due=q->due!=0;
+  f->fixed=0;if(h>=0){f->b=Ho[h].b;f->res=(i64)toinst(&Ho[h].r);Per*b=per(q->sp),*m=here(q->mo)?per(q->mo):per(q->fa);f->fixed=(b&&b->seen&&g_ho[b-P]==h)||(q->own&&m&&g_ho[m-P]==h);}}
+}
+static void homes_pass(int day){g_moves=0;settle();if(!day)nearer_work();remember(day);
+ if(g_moves||g_swaps||g_apart){char s[120]="moved ";cati(s,g_moves);cat(s,", work places swapped ");cati(s,g_swaps);cat(s,", couples apart ");cati(s,g_apart);logs(s);}g_swaps=0;}
+
+/* ---------- hooks ---------- */
+static Script o_enough,o_move,o_choose,o_hours,o_patrol,o_parents,o_kind,o_place,o_fit;static int g_guard,g_cut;static RV g_hours;
+/* "is there a bed for this person?" families keep theirs while the game moves people closer to their work */
+static RV* h_enough(void*self,void*other,RV*r,int n,RV**a){COUNT(0);
+ RV*x=o_enough(self,other,r,n,a);if(!g_v||!g_ready||n<1||!(val(*x)>0.5))return x;Fam*f=fam(a[0]->i);int no=f&&(f->kid||(g_guard&&f->fixed)),held=0,k=0;
+ if(!no){for(int i=0;i<nF;i++)if(F[i].fixed&&F[i].res==(i64)self)held++;
+  if(held){S_=self;O_=other;RV me=STRUCT(self),b=ask0(me,N_owner);k=(int)val(ask0(me,N_n_res));int cap=(int)val(ask0(b,N_places));no=g_guard?k+held>=cap:k>=cap;}}
+ if(no){x->d=0;x->flags=0;x->kind=13;}return x;}
+static RV* h_move(void*self,void*other,RV*r,int n,RV**a){COUNT(1);
+ g_guard=1;RV*x=o_move(self,other,r,n,a);g_guard=0;if(!g_v||!g_ready)return x;S_=self;O_=other;
+ for(int i=0;i<nF;i++)if(F[i].fixed){if(!(val(ask0(F[i].s,N_alive))>0.5))continue;RV h=ask0(F[i].s,N_home);if(same_ref(h,F[i].b))continue;RV q=get(F[i].b,N_res);if(!isobj(q))continue;if(isobj(h))ask1(get(h,N_res),N_del_res,F[i].s);ask1(q,N_add_res,F[i].s);}
+ return x;}
+/* one working hour less: only while this person decides what to do, since the hours belong to the work place */
+static RV* h_choose(void*self,void*other,RV*r,int n,RV**a){COUNT(2);
+ if(!g_v||!g_ready||n<1||g_cut)return o_choose(self,other,r,n,a);S_=self;O_=other;Fam*f=fam(ask0(*a[0],N_basic).i);if(!f||!f->cut)return o_choose(self,other,r,n,a);
+ g_cut=1;RV*x=o_choose(self,other,r,n,a);if(g_cut==2){S_=self;O_=other;RV*v[1]={&g_hours};RV e=builtin(B_pop,1,v);e=numb(val(e)+1);RV*w[2]={&g_hours,&e};builtin(B_push,2,w);}g_cut=0;return x;}
+static RV* h_hours(void*self,void*other,RV*r,int n,RV**a){COUNT(3);
+ RV*x=o_hours(self,other,r,n,a);if(g_cut!=1||alen(*x)<2)return x;void*s=S_,*o=O_;S_=self;O_=other;g_hours=*x;RV*v[1]={&g_hours};RV e=builtin(B_pop,1,v);e=numb(val(e)-1);RV*w[2]={&g_hours,&e};builtin(B_push,2,w);g_cut=2;S_=s;O_=o;return x;}
+/* the game takes the first suitable warrior of the list for a patrol, so the list is sorted.
+   One of its arguments is a list of buildings: items are only compared with known people, never asked anything */
+static Fam* whose(RV v){for(int i=0;i<nF;i++)if(same_ref(F[i].s,v)||same_ref(F[i].ac,v))return &F[i];return 0;}
+static RV* h_patrol(void*self,void*other,RV*r,int n,RV**a){COUNT(4);
+ if(g_v&&g_ready)for(int k=0;k<n;k++){RV l=*a[k];int c=alen(l);if(c<2||c>512)continue;static RV t[512];static u8 rk[512];S_=self;O_=other;int any=0;
+  for(int i=0;i<c;i++){t[i]=item(l,i);Fam*f=whose(t[i]);rk[i]=f?f->rank:0;any|=rk[i];}
+  if(!any)continue;for(int i=1;i<c;i++){RV x=t[i];u8 y=rk[i];int j=i;for(;j>0&&rk[j-1]>y;j--)t[j]=t[j-1],rk[j]=rk[j-1];t[j]=x;rk[j]=y;}
+  RV*v[1]={&l};for(int i=0;i<c;i++)builtin(B_pop,1,v);for(int i=0;i<c;i++){RV*w[2]={&l,&t[i]};builtin(B_push,2,w);}}
+ return o_patrol(self,other,r,n,a);}
+/* women with child stay off patrol */
+static RV* h_fit(void*self,void*other,RV*r,int n,RV**a){COUNT(8);RV*x=o_fit(self,other,r,n,a);if(!g_v||!g_ready||!(val(*x)>0.5))return x;for(int k=0;k<n;k++){Fam*f=isobj(*a[k])?whose(*a[k]):0;if(f&&f->due){x->d=0;x->flags=0;x->kind=13;break;}}return x;}
+/* where a child without a bed of its own sleeps: the game has a kind of place for this, 6, but gives it only to children of lords */
+static RV kid_home(void*self){RV no=UNDEF,me=STRUCT(self),s=ask0(me,N_basic);Fam*f=isobj(s)?fam(s.i):0;Per*q=f&&f->kid?per(id_of(s)):0,*c=q?carer(q):0;if(!c)return no;RV p=soul(c->id);return isobj(p)?ask0(p,N_home):no;}
+static RV* h_parents(void*self,void*other,RV*r,int n,RV**a){COUNT(5);
+ if(g_v&&g_ready){S_=self;O_=other;RV h=kid_home(self);if(isobj(h)){*r=h;return r;}}
+ return o_parents(self,other,r,n,a);}
+static RV* h_kind(void*self,void*other,RV*r,int n,RV**a){COUNT(6);
+ if(g_v&&g_ready){S_=self;O_=other;RV h=kid_home(self);if(isobj(h)){r->i=6;r->flags=0;r->kind=10;return r;}}
+ return o_kind(self,other,r,n,a);}
+static RV* h_place(void*self,void*other,RV*r,int n,RV**a){COUNT(7);
+ if(g_v&&g_ready&&n>0&&val(*a[0])==6){S_=self;O_=other;RV h=kid_home(self);if(isobj(h)){*r=h;return r;}}
+ return o_place(self,other,r,n,a);}
