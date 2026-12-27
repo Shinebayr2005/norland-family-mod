@@ -50,7 +50,7 @@ The addresses in the code are for one exact game version. After an update they h
 
 ## Credits
 
-The idea of peasant families comes from the "Peasant Families" mod by hkyss. This is separate code with its own rules. The code was written with Claude (Anthropic). Norland is made by Long Jaunt. This project is not made or supported by them and includes no game code.
+The idea of peasant families comes from the "Peasant Families" mod by hkyss. This is separate code with its own rules. Norland is made by Long Jaunt. This project is not made or supported by them and includes no game code.
 
 ## License
 
