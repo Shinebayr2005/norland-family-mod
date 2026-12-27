@@ -1,7 +1,8 @@
-"""Draws the three origin trait icons (128x128, transparent): a home with a newborn's face.
+"""Draws the trait icons (128x128, transparent): a home with a newborn's face.
 born: green home; garrison: steel-blue home with a sword; two: home in the colours of two peoples.
+veteran: an old warrior's bearded face before a shield.
 Original drawings in the game's icon style: flat colour, darker rim of the same hue, dark outer line.
-usage: python origin_icons.py born|garrison|two out.png   (needs Pillow)"""
+usage: python origin_icons.py born|garrison|two|veteran out.png   (needs Pillow)"""
 import sys
 from PIL import Image, ImageDraw
 S = 8; KIND = sys.argv[1]
@@ -19,6 +20,18 @@ def grow(shapes, r, col):
             x, y, rad = p; D.ellipse([(x-rad-r)*S, (y-rad-r)*S, (x+rad+r)*S, (y+rad+r)*S], fill=col)
 def layered(shapes, main, rim, a=6.2, b=4.0, c=1.6):
     grow(shapes, a, DARK); grow(shapes, b, rim); grow(shapes, c, main)
+if KIND == 'veteran':
+    shield = [('poly', [(28, 26), (64, 18), (100, 26), (98, 66), (86, 90), (64, 108), (42, 90), (30, 66)])]
+    layered(shield, (126, 156, 184, 255), (58, 84, 112, 255))
+    beard = [('poly', [(42, 60), (86, 60), (84, 84), (64, 104), (44, 84)]), ('c', (64, 52, 23))]
+    grow(beard, 3.4, DARK); grow(beard, 1, (138, 142, 148, 255)); grow(beard, -1, (222, 224, 226, 255))
+    grow([('c', (64, 57, 17))], 1.4, (160, 124, 36, 255)); grow([('c', (64, 57, 17))], 0, (229, 194, 112, 255))
+    grow([('poly', [(50, 68), (64, 63), (78, 68), (80, 80), (64, 86), (48, 80)])], 1, (222, 224, 226, 255))
+    for s in (-1, 1):
+        D.ellipse([(64+s*7-2.4)*S, 55*S, (64+s*7+2.4)*S, 60*S], fill=(60, 44, 18, 255))
+        D.line([((64+s*3)*S, 52*S), ((64+s*12)*S, 50*S)], fill=(150, 154, 160, 255), width=int(3*S))
+    D.arc([57*S, 66*S, 71*S, 76*S], 20, 160, fill=(92, 68, 24, 255), width=int(2.2*S))
+    im.resize((128, 128), Image.LANCZOS).save(sys.argv[2], optimize=True); sys.exit()
 # home: chimney, roof and walls in one silhouette
 home = [('poly', [(32, 58), (60, 30), (88, 58), (82, 60), (82, 98), (38, 98), (38, 60)]), ('poly', [(77, 34), (84, 34), (84, 52), (77, 46)])]
 COL = {'born': ((124, 178, 96, 255), (62, 106, 48, 255)), 'garrison': ((126, 156, 184, 255), (58, 84, 112, 255)), 'two': ((124, 178, 96, 255), (62, 106, 48, 255))}

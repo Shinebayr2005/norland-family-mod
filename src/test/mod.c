@@ -11,4 +11,6 @@ X void t_tidy(int h){tidy(h);} X int t_half(int h){half_pass(h);return g_marry;}
 X void t_life(int h,int f,int*o){life_day(h,f);o[0]=g_div;o[1]=g_aff;} X int t_old(int*o,int c){return old_list(o,c);} X int t_kin(int a,int b){return kin(&P[a],&P[b]);} X double t_mood(int i){return family_mood(&P[i]);} X int t_dies(int m){return mother_dies(&P[m]);}
 X void t_set(double b,double m,double o){s_birth=b;s_marry=m;s_old=o;}
 X int t_due(int h,int cap,int*o){return due_list(h,cap,o);} X int t_origin(int m,int f){return origin(&P[m],f<0?0:&P[f]);} X int t_gen(int m,int f){return gener(&P[m],f<0?0:&P[f]);} X void t_deliver(int m,int h){delivered(&P[m],h);}
+static int seen(Per*q){return q->seen;}
+X int t_heirs(int i,int*o){Per*h[32];int n=heirs(&P[i],seen,h,32);for(int k=0;k<n;k++)o[k]=(int)(h[k]-P);return n;} X int t_carer(int i){Per*c=carer(&P[i]);return c?(int)(c-P):-1;}
 int __stdcall DllMain(void*h,u32 w,void*r){return 1;}

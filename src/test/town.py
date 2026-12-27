@@ -17,7 +17,7 @@ def town(a):
         return s
     def sync():
         for i in range(N[0]):
-            p=P[i];d=A.get(p.id);p.seen=d is not None
+            p=P[i];d=A.get(p.id);p.seen=d is not None;p.homeless=(p.id*7+N[0]//5)%9==0
             if d:p.age=int(d['age']);p.cul=d['cul'];p.male=d['male'];p.war=d['war'];p.camp=d['camp'];p.mood=50;p.cmb=d['cmb'];p.hx,p.hy=map(int,d['home']);p.wx,p.wy=(int(d['w'][0]),int(d['w'][1])) if d['age']>=18 else(-1,0)
     for _ in range(100):new(r.uniform(18,55),r.choice((1,1,1,2,3)))
     fam=war=-9;out=(C.c_int*256)();last={}
@@ -78,6 +78,23 @@ def town(a):
                     if A[i]['war'] or A[i]['age']<60:V['wrong old death']+=1
                     del A[i];S['died']+=1;S['old']+=1
                 sync()
+            if not h&1:
+                I={P[i].id:i for i in range(N[0])};homes={}
+                for i,k in I.items(): # who would inherit, and who raises the orphans
+                    if i not in A:continue
+                    pa=[x for x in par[i] if x in A];ch=[x for x in A if i in par[x]];si=[x for x in A if x!=i and set(par[x])&set(par[i])-{0}]
+                    want=[P[k].sp] if P[k].sp in A else ch or pa or si;n=L.t_heirs(k,out)
+                    if sorted(P[out[j]].id for j in range(n))!=sorted(want):V['wrong heirs']+=1
+                    S['heirs%d'%min(n,3)]+=1
+                    if A[i]['age']<18 and not pa:
+                        c=L.t_carer(k);S['orphans']+=1
+                        if c<0 or P[c].id not in A or A[P[c].id]['age']<18:V['orphan without carer']+=1
+                        else:
+                            if P[c].homeless:
+                                S['orphans no home']+=1;V['orphan without home']+=any(P[j].seen and not P[j].homeless and P[j].age>=18 and P[j].id in A for j in range(N[0]))
+                            f=P[c].id;S['orphans with kin']+=bool(L.t_kin(k,c))
+                            homes.setdefault(par[i],set()).add(f)
+                V['brothers and sisters apart']+=sum(len(x)>1 for x in homes.values())
             cap=max(2,len(A)//20)
             if not(t<=fam) and not h&1:
                 n=L.t_due(h,cap,out)
@@ -98,4 +115,4 @@ if __name__=='__main__':
         for s,v,q in p.imap_unordered(town,[(i,y) for i in range(f,f+n)]):mr=max(mr,s['rec']);S+=s;V+=v
     Y=n*y;print('violations:',dict(V) or 0);print('per town-year: married %.1f births %.1f deaths %.1f courting %.1f broken up %.1f'%tuple(S[k]/Y for k in('marry','born','died','court','part')))
     print('people avg %.0f, at the end %.0f; married adults %.0f%%; mixed %.1f%%; gap>10 %.1f%%; mean age at marriage %.1f'%(S['pop']/(2*Y),S['end']/n,100*S['wed']/S['ad'],100*S['mixed']/max(1,S['new']),100*S['gap>10']/max(1,S['new']),S['age_sum']/max(1,S['new'])))
-    print('per 1000 couple-years: divorces %.2f affairs %.2f; mothers dead per 1000 births %.1f; old deaths %.2f a year; friendships %d; mood -%d..%d'%(1000*S['div']/(S['wed']/4),1000*S['aff']/(S['wed']/4),1000*S['mother died']/max(1,S['born']),S['old']/Y,S['friends'],S['mlow'],S['mhigh']));print('origins',[S['o%d'%i] for i in range(3)],'generations',[S['g%d'%i] for i in(1,2,3)],'most records',mr)
+    print('orphans whose carer has no home',S['orphans no home']);print('per 1000 couple-years: divorces %.2f affairs %.2f; mothers dead per 1000 births %.1f; old deaths %.2f a year; friendships %d; mood -%d..%d'%(1000*S['div']/(S['wed']/4),1000*S['aff']/(S['wed']/4),1000*S['mother died']/max(1,S['born']),S['old']/Y,S['friends'],S['mlow'],S['mhigh']));print('heirs 0/1/2/3+',[S['heirs%d'%i] for i in range(4)],'orphan days',S['orphans'],'with kin',S['orphans with kin']);print('origins',[S['o%d'%i] for i in range(3)],'generations',[S['g%d'%i] for i in(1,2,3)],'most records',mr)

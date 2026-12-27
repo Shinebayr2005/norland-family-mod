@@ -30,8 +30,16 @@ WHAT IT DOES
 - Warriors who are parents, and women who are with child, are spared from
   patrol when others can go. They still go to war.
 - Children of warriors start with combat skill 1 to 4.
-- Children born in the town get a "born here" trait and a homeland mood.
+- Children born in the town get a trait (such as Townborn) and a homeland mood.
 - Peasants can die of old age from 60. They work until then.
+- Warriors of 60 become veterans: they stay warriors with the same pay and
+  food, but live at home and do not fight, guard or train. Each veteran makes
+  the training of the others 10% better, up to 50%.
+- The money and belongings of the dead go to the husband or wife, otherwise
+  in equal parts to the children, then to parents, then to brothers and
+  sisters. With no family they go to the town. War gear is not inherited.
+- An orphan is taken in by relatives or, without any, by another couple.
+  Brothers and sisters stay together.
 - Close couples are happier. A death, a divorce or a long campaign hurts.
 - Rare: divorce, affairs, death in childbirth.
 - Lords, slaves, captives and mercenaries are not changed.
@@ -48,6 +56,7 @@ GOOD TO KNOW
 - The game shows births in its own message list, separate from migration.
 - Point at the peasants at the top of the screen to see the number of children
   and today's births. Point at "Children" there to see them by age.
+- Point at the warriors there to see the number of veterans.
 - The mod keeps family ties in %LOCALAPPDATA%\Strategy\family_mod.
   Your save files stay normal and open without the mod.
 
@@ -87,7 +96,14 @@ VORTEX-ООР СУУЛГАХ
   харагдана. Тэндхийн "Children" дээр аваачвал насаар нь ангилж харуулна.
   18 нас хүрээд ажилд орно.
 - Дайчны хүүхэд combat 1-4 түвшинтэй эхэлнэ.
-- Хөгшин хүн нас барах хүртлээ ажиллана.
+- Хөгшин тариачин нас барах хүртлээ ажиллана.
+- 60 хүрсэн дайчин ахмад дайчин (Veteran) болно: цалин, хоол нь хэвээр, гэртээ
+  амьдарч, тулаан, харуул, бэлтгэлд оролцохгүй. Нэг ахмад бүр бусдын бэлтгэлийг
+  10%, дээд тал нь 50% сайжруулна.
+- Үхсэн хүний мөнгө, эд юмс эхнэр эсвэл нөхөрт нь, байхгүй бол хүүхдүүдэд нь
+  тэнцүү, дараа нь эцэг эх, ах дүүд нь очно. Хэн ч байхгүй бол хотод очно.
+  Дайны зэвсэг, хуяг өвлөгдөхгүй.
+- Өнчин хүүхдийг төрөл садан нь, байхгүй бол өөр айл асарна. Ах дүүсийг салгахгүй.
 - Ховор: салалт, урвалт, төрөх үеийн эндэгдэл.
 - Ноёд, боол, хоригдол, хөлсний цэрэг өөрчлөгдөхгүй.
 - Population Mod-той хамт ч (1.4-өөс дээш бол цонх нь цэгцтэй), дангаараа ч

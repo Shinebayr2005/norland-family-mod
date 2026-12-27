@@ -88,11 +88,23 @@ static void day_pass(int h,int famine){
   double mood=(q->mood+b->mood)/2,m=mood>=50?1:mood<=0?.4:.4+mood*.012;
   if(rnd()<.25*s_birth*K[k]*(q->age>=30&&!any?2:1)*interp(q->age,O,2)*(h<=f_boost?1.3:1)*m*(q->homeless?.5:1)){q->due=h+3;q->pf=b->id;g_conc++;}}
 }
+/* ---------- veterans: warriors of 60 and more. They stay warriors, but live at home, do not fight and help to train the others ---------- */
+static int vet(Per*q){return q->war&&q->age>=60;}
+static int barracks(Per*q){return q->war&&!vet(q);} /* where someone alone sleeps */
+static int veterans(void){int n=0;for(int i=0;i<nP;i++)n+=P[i].seen&&!P[i].camp&&vet(&P[i]);return n;}
+static int vet_boost(int n){return n>5?50:n*10;} /* percent more experience at the Training Ground */
 /* ---------- children in the family ---------- */
 static int wedded(Per*q){if(q->sp||q->wid)return 1;for(int i=0;i<nM;i++)if(M[i].a==q->id||M[i].b==q->id)return 1;return 0;}
-/* who raises a child: mother, father, or a foster parent, who is kin if possible. After a divorce the mother, unless she is a warrior and he is not */
-static Per* carer(Per*k){if(here(k->mo)&&here(k->fa)){Per*m=per(k->mo),*f=per(k->fa);if(m->sp!=f->id&&m->war&&!f->war)return f;}if(here(k->mo))return per(k->mo);if(here(k->fa))return per(k->fa);if(here(k->fo))return per(k->fo);
- Per*b=0;int bs=-1;for(int i=0;i<nP;i++){Per*q=&P[i];if(!q->seen||q->age<18||q==k)continue;int s=(kin(k,q)?8:0)+(q->sp?4:0)+(q->camp?0:2)+(q->homeless?0:1);if(s>bs){bs=s;b=q;}}
+static int sibling(Per*a,Per*b){return a!=b&&((a->mo&&a->mo==b->mo)||(a->fa&&a->fa==b->fa));}
+static int fosters(Per*k,Per*q){for(int i=0;i<nP;i++)if(P[i].seen&&P[i].fo==q->id&&P[i].age<18&&sibling(k,&P[i]))return 1;return 0;} /* orphaned brothers and sisters stay together */
+static int raised(Per*q,Per*k){int n=0;for(int i=0;i<nP;i++)n+=P[i].seen&&P[i].fo==q->id&&P[i].age<18&&&P[i]!=k;return n>3?3:n;} /* orphans go to different families */
+/* who inherits: the spouse; without one the children, in equal parts; then the parents; then brothers and sisters. 0: nobody, so the town. alive: asked anew, as people can die on the same day */
+static int heirs(Per*q,int(*alive)(Per*),Per**o,int cap){Per*b=per(q->sp);if(b&&alive(b)){o[0]=b;return 1;}
+ int n=0;for(int r=0;r<3&&!n;r++)for(int i=0;i<nP&&n<cap;i++){Per*k=&P[i];if(k==q||!k->seen||!(r==0?k->mo==q->id||k->fa==q->id:r==1?k->id==q->mo||k->id==q->fa:sibling(k,q))||!alive(k))continue;o[n++]=k;}
+ return n;}
+/* who raises a child: mother, father, or a foster parent, who has a home and is kin if possible. After a divorce the mother, unless she is a warrior and he is not */
+static Per* carer(Per*k){if(here(k->mo)&&here(k->fa)){Per*m=per(k->mo),*f=per(k->fa);if(m->sp!=f->id&&m->war&&!f->war)return f;}if(here(k->mo))return per(k->mo);if(here(k->fa))return per(k->fa);if(here(k->fo)&&!per(k->fo)->homeless)return per(k->fo);
+ Per*b=0;int bs=-9;for(int i=0;i<nP;i++){Per*q=&P[i];if(!q->seen||q->age<18||q==k)continue;int s=-raised(q,k)+(fosters(k,q)?16:0)+(kin(k,q)?8:0)+(q->sp?4:0)+(q->camp?0:2)+(q->homeless?0:32)+(q->id==k->fo?16:0);if(s>bs){bs=s;b=q;}}
  k->fo=b?b->id:0;return b;}
 /* who works one hour less today for the children. A warrior who is free costs nobody an hour; then a grandparent of 60 or more; then both parents */
 static void hours(int day,u8*cut){

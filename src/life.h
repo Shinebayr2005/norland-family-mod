@@ -25,7 +25,7 @@ static const struct{const char*id,*key;int v;}FM[]={{"fam_m1","mind.fam_m1",-20}
  {"fam_m7","mind.fam_m7",2},{"fam_m8","mind.fam_m8",4},{"fam_m9","mind.fam_m9",6},{"fam_m10","mind.fam_m10",8},{"fam_m11","mind.fam_m11",10}};
 #define NFM 11
 static void mood_texts(RV m){for(int i=0;i<NFM;i++)entry(m,FM[i].key,FM[i].v<0?"Family Sorrow":"Family Happiness");
- entry(m,"hint_mind_fam_sorrow","Family Sorrow\nGrief or worry about a spouse: a death, a parting, betrayal or a long campaign.");entry(m,"hint_mind_fam_joy","Family Happiness\nA close marriage, a wedding, a child, or a spouse back from war.");}
+ entry(m,"hint_mind_fam_sorrow","Grief or worry about a spouse: a death, a parting, betrayal or a long campaign.");entry(m,"hint_mind_fam_joy","A close marriage, a wedding, a child, or a spouse back from war.");}
 static void mood_types(void){for(int i=0;i<NFM;i++){if(!has_trait_type(FM[i].id))trait_type(FM[i].id,FM[i].key);
   if(!isobj(mood_type(FM[i].id))){RV a=text(FM[i].id),b=numb(FM[i].v),c=text(FM[i].key),d=text(FM[i].v<0?"hint_mind_fam_sorrow":"hint_mind_fam_joy");RV*v[4]={&a,&b,&c,&d};script(0x26356c0,S_,4,v);}}}
 static int g_moods_new; /* after loading: take away every family mood that does not belong */
@@ -51,3 +51,34 @@ static void grow(int years){for(int i=0;i<nP;i++)if(P[i].seen&&P[i].age<20&&isob
 /* children catch typhus half as often */
 static Script o_ill;
 static RV* h_ill(void*self,void*other,RV*r,int n,RV**a){if(g_v&&g_ready&&n>0&&isobj(*a[0])){Fam*f=whose(*a[0]);if(f&&f->kid&&rnd()<.5)return ret_undef(r);}return o_ill(self,other,r,n,a);}
+/* ---------- inheritance: the game leaves money and belongings on the dead until the funeral, and then they are gone ---------- */
+#define N_inventory 0x8430408
+#define N_get_money 0x849e138
+#define N_change_money 0x8488958
+#define N_inv_get 0x84cb908
+#define N_inv_change 0x8437488
+#define N_to_warehouse 0x86b1360
+#define F_treasury 0x12c7160 /* budget_money_change */
+#define NITEM 39
+static int war_gear(int i){return (i>=6&&i<=13)||i==15;} /* armour, shields and weapons of war, but not the dagger: these stay with the body, as without the mod */
+static u64 g_paid[64];static int g_npaid; /* the last dead whose things are given away */
+static int lives(Per*q){if(!q->seen)return 0;RV s=soul(q->id);return isobj(s)&&val(ask0(s,N_alive))>0.5;}
+static void put(RV inv,int i,double x){RV a=numb(i),b=numb(x);RV*v[2]={&a,&b};ask(inv,N_inv_change,2,v);}
+static double amount(RV inv,int i){return val(ask1(inv,N_inv_get,numb(i)));}
+static void estate(Per*q){ /* asked for everybody again and again; does something once for each dead person */
+ if(!q->seen)return;for(int i=0;i<64;i++)if(g_paid[i]==q->id)return;RV s=soul(q->id);if(!isobj(s)||val(ask0(s,N_alive))>0.5)return;
+ g_paid[g_npaid++&63]=q->id;RV inv=ask0(s,N_inventory);if(!isobj(inv))return;
+ Per*h[32];RV to[32];int n=heirs(q,lives,h,32),m=0;for(int i=0;i<n;i++){RV x=ask0(soul(h[i]->id),N_inventory);if(isobj(x)){h[m]=h[i];to[m++]=x;}}n=m;
+ double gold=val(ask0(inv,N_get_money));char t[400]="estate: gold ";cati(t,(int)gold);cat(t,", heirs ");cati(t,n);
+ if(!n){if(q->camp){logs(t);return;}double g[NITEM];for(int i=0;i<NITEM;i++)if((g[i]=war_gear(i)?amount(inv,i):0)>0)put(inv,i,-g[i]);ask0(inv,N_to_warehouse); /* everything but the money */
+  if(gold>0){ask1(inv,N_change_money,numb(-gold));RV b=numb(gold);RV*v[1]={&b};script(F_treasury,S_,1,v);}
+  for(int i=0;i<NITEM;i++)if(g[i]>0)put(inv,i,g[i]);cat(t,", to the town");logs(t);return;}
+ if(gold>0){ask1(inv,N_change_money,numb(-gold));double each=(double)(int)(gold/n),rest=gold-each*n;for(int i=0;i<n;i++){double x=each+(i?0:rest);if(x>0)ask1(to[i],N_change_money,numb(x));}}
+ /* things go round among the grown heirs; if all are children, to whoever raises the first of them */
+ int big=0,k=0;for(int i=0;i<n;i++)if(h[i]->age>=18)to[big++]=to[i];if(!big){Per*c=carer(h[0]);RV x;if(c&&lives(c)&&isobj(x=ask0(soul(c->id),N_inventory)))to[big++]=x;}
+ if(big)for(int i=0;i<NITEM;i++){if(war_gear(i))continue;double a=amount(inv,i);if(a<=0||a>1000)continue;put(inv,i,-a);while(a>0){double x=a<1?a:1;put(to[k++%big],i,x);a-=x;}}
+#ifdef PROBE
+ cat(t,": ");cat(t,str(ask0(s,N_name)));cat(t," >");for(int i=0;i<n&&i<4;i++){cat(t," ");cat(t,str(ask0(soul(h[i]->id),N_name)));cat(t,h[i]->age<18?"(child)":"");}
+#endif
+ logs(t);}
+static void estates(int all){static int at;if(nP<1)return;for(int i=all?nP:4;i--;){if(++at>=nP)at=0;estate(&P[at]);}}

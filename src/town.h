@@ -15,6 +15,7 @@
 #define N_build 0x84a61b8      /* building.c_construction */
 #define N_normal 0x843f3c8
 #define B_push 0x84b5498
+#define B_has_field 0x845f3b8  /* variable_struct_exists */
 #define B_pop 0x86a5f80
 #define F_job_building 0xaa1610
 #define F_job_get 0xaa2a80
@@ -25,7 +26,7 @@ static int alen(RV a){return K(a)==2&&a.p?*(int*)((u8*)a.p+0x24):0;}
 static int same_ref(RV a,RV b){return isobj(a)&&K(a)==K(b)&&a.i==b.i;}
 
 /* what the hooks need between two passes; made anew by each pass */
-typedef struct{i64 soul,res;RV s,b,ac;u8 kid,fixed,cut,rank,due;} Fam; /* the person, the home; fixed: keeps that home; cut: one working hour less; rank: patrol order */
+typedef struct{i64 soul,res;RV s,b,ac;u8 kid,fixed,cut,rank,due,vet;} Fam; /* the person, the home; fixed: keeps that home; cut: one working hour less; rank: patrol order; vet: veteran */
 static Fam F[MAXP];static int nF;
 static Fam* fam(i64 s){for(int i=0;i<nF;i++)if(F[i].soul==s)return &F[i];return 0;}
 
@@ -52,13 +53,13 @@ static int bound(int i){Per*q=&P[i];return q->sp?3:q->own?2:0;} /* own: grown ch
 /* gives a bed in house h to person i by sending a single resident to i's old bed, or to another free one */
 static int swap_in(int i,int h){
  int best=-1;for(int j=0;j<nP;j++){if(j==i||g_ho[j]!=h||!P[j].seen||P[j].age<18||P[j].camp||bound(j)>2)continue;
-  int old=g_ho[i],ok=old>=0&&(P[j].war?Ho[old].wants==2:Ho[old].wants==1);if(!ok&&free_house(h,1,0,P[j].war?2:1)<0)continue;
+  int old=g_ho[i],ok=old>=0&&(barracks(&P[j])?Ho[old].wants==2:Ho[old].wants==1);if(!ok&&free_house(h,1,0,barracks(&P[j])?2:1)<0)continue;
   if(best<0||bound(j)<bound(best))best=j;}
- if(best<0)return 0;int old=g_ho[i],to=old>=0&&(P[best].war?Ho[old].wants==2:Ho[old].wants==1)?old:free_house(h,1,0,P[best].war?2:1);
+ if(best<0)return 0;int old=g_ho[i],to=old>=0&&(barracks(&P[best])?Ho[old].wants==2:Ho[old].wants==1)?old:free_house(h,1,0,barracks(&P[best])?2:1);
  leave(best);leave(i);enter(best,to);enter(i,h);g_moves+=2;return 1;}
 /* brings a couple under one roof: 1 done or already so */
 static int together(int a,int b){
- if(P[a].camp||P[b].camp)return 1;int war=P[a].war&&P[b].war,kids=0;
+ if(P[a].camp||P[b].camp)return 1;int war=barracks(&P[a])&&barracks(&P[b]),kids=0; /* veterans do not live in barracks */
  int x=g_ho[a],y=g_ho[b];if(x>=0&&x==y&&fits(x,war)){
   if(war&&Ho[x].wants==2){for(int i=0;i<nP&&!kids;i++)kids=P[i].seen&&P[i].age<18&&(P[i].mo==P[a].id||P[i].fa==P[a].id||P[i].mo==P[b].id||P[i].fa==P[b].id);
    int h=kids?free_house(x,2,0,1):-1;if(h>=0){leave(a);leave(b);enter(a,h);enter(b,h);g_moves+=2;}} /* warriors with children take a free house */
@@ -67,17 +68,20 @@ static int together(int a,int b){
  if(ox&&room(x)>0){leave(b);enter(b,x);g_moves++;return 1;}
  if(oy&&room(y)>0){leave(a);enter(a,y);g_moves++;return 1;}
  int h=free_house(x>=0?x:y,2,war,0);if(h>=0){leave(a);leave(b);enter(a,h);enter(b,h);g_moves+=2;return 1;}
+ if(x>=0&&x==y)return 1; /* no free house: they stay where they are */
  if(ox&&swap_in(b,x))return 1;
  if(oy&&swap_in(a,y))return 1;
  return 0;}
 static int roof(Per*a,Per*b){return together((int)(a-P),(int)(b-P));}
 /* divorce: the leaving one needs a bed elsewhere */
-static int part(Per*stay,Per*go){int i=(int)(go-P),h=g_ho[i];if(go->camp||h<0||h!=g_ho[stay-P])return 1;int f=go->war?free_house(h,1,0,2):-1;if(f<0)for(int k=0;k<nHo;k++)if(k!=h&&room(k)>0&&Ho[k].wants==1&&(f<0||far2(k,h)<far2(f,h)))f=k;if(f<0)return 0;leave(i);enter(i,f);return 1;}
+static int part(Per*stay,Per*go){int i=(int)(go-P),h=g_ho[i];if(go->camp||h<0||h!=g_ho[stay-P])return 1;int f=barracks(go)?free_house(h,1,0,2):-1;if(f<0)for(int k=0;k<nHo;k++)if(k!=h&&room(k)>0&&Ho[k].wants==1&&(f<0||far2(k,h)<far2(f,h)))f=k;if(f<0)return 0;leave(i);enter(i,f);return 1;}
 static int g_apart;
 static void settle(void){ /* couples first, then grown children who have not married yet */
  g_apart=0;for(int i=0;i<nP;i++){Per*q=&P[i],*b;if(q->seen&&q->age<18&&g_ho[i]>=0)leave(i); /* children sleep at their parents' and take no bed */
   if(q->seen&&q->sp&&q->id<q->sp&&(b=per(q->sp)))g_apart+=!together(i,(int)(b-P));}
- for(int i=0;i<nP;i++){Per*q=&P[i];int was=q->own;q->own=0;if(!q->seen||q->age<18||q->sp||q->war||q->camp||wedded(q))continue;Per*p=here(q->mo)?per(q->mo):here(q->fa)?per(q->fa):0;if(!p||p->camp)continue;
+ for(int i=0;i<nP;i++){Per*q=&P[i];int was=q->own;q->own=0;
+  if(q->seen&&vet(q)&&!q->sp&&!q->camp){int x=g_ho[i],f=x>=0&&Ho[x].wants==1?-1:free_house(x,1,0,1);if(f>=0){leave(i);enter(i,f);g_moves++;}} /* a veteran leaves the barracks as soon as a house has a free bed */
+  if(!q->seen||q->age<18||q->sp||q->war||q->camp||wedded(q))continue;Per*p=here(q->mo)?per(q->mo):here(q->fa)?per(q->fa):0;if(!p||p->camp)continue;
   int h=g_ho[p-P],x=g_ho[i];if(h<0)continue;q->own=1;if(x==h)continue;
   if(Ho[h].wants==1&&room(h)>0){leave(i);enter(i,h);g_moves++;continue;}
   if(was&&x>=0)continue;int f=free_house(h,1,0,1);if(f>=0&&(x<0||far2(f,h)<far2(x,h)*.5)){leave(i);enter(i,f);g_moves++;}}
@@ -104,10 +108,19 @@ static int on_patrol(int i){RV ac=ask0(g_soul[i],N_actor);if(!isobj(ac))return 0
 static void remember(int day){ /* day: a new day has begun, so choose who looks after the children */
  static u8 cut[MAXP],was[MAXP];if(day){for(int i=0;i<nP;i++)was[i]=P[i].seen&&P[i].war&&!P[i].camp&&isobj(g_soul[i])&&on_patrol(i);
   for(int i=0;i<nP;i++)if(was[i])P[i].pat=g_h>>1;hours(g_h>>1,cut);for(int i=0;i<nP;i++)P[i].cut=cut[i];}
- nF=0;for(int i=0;i<nP;i++){Per*q=&P[i];if(!q->seen||!isobj(g_soul[i]))continue;Fam*f=&F[nF++];int h=g_ho[i],kh=h;if(q->age<18){Per*c=carer(q);kh=c?g_ho[c-P]:-1;}q->hx=kh<0?-1:(int)Ho[kh].x;q->hy=kh<0?0:(int)Ho[kh].y;f->soul=g_soul[i].i;f->s=g_soul[i];f->ac=ask0(g_soul[i],N_actor);f->res=0;f->kid=q->age<18;f->cut=q->cut;f->rank=(u8)patrol_rank(q,g_h>>1);f->due=q->due!=0;
-  f->fixed=0;if(h>=0){f->b=Ho[h].b;f->res=(i64)toinst(&Ho[h].r);Per*b=per(q->sp),*m=here(q->mo)?per(q->mo):per(q->fa);f->fixed=(b&&b->seen&&g_ho[b-P]==h)||(q->own&&m&&g_ho[m-P]==h);}}
+ nF=0;for(int i=0;i<nP;i++){Per*q=&P[i];if(!q->seen||!isobj(g_soul[i]))continue;Fam*f=&F[nF++];int h=g_ho[i],kh=h;if(q->age<18){Per*c=carer(q);kh=c?g_ho[c-P]:-1;}q->hx=kh<0?-1:(int)Ho[kh].x;q->hy=kh<0?0:(int)Ho[kh].y;f->soul=g_soul[i].i;f->s=g_soul[i];f->ac=ask0(g_soul[i],N_actor);f->res=0;f->kid=q->age<18;f->cut=q->cut;f->rank=(u8)patrol_rank(q,g_h>>1);f->due=q->due!=0;f->vet=vet(q);
+  f->fixed=0;if(h>=0){f->b=Ho[h].b;f->res=(i64)toinst(&Ho[h].r);Per*b=per(q->sp),*m=here(q->mo)?per(q->mo):per(q->fa);f->fixed=(b&&b->seen&&g_ho[b-P]==h)||(q->own&&m&&g_ho[m-P]==h)||(f->vet&&Ho[h].wants==1);}}
 }
-static void homes_pass(int day){g_moves=0;settle();if(!day)nearer_work();remember(day);
+/* gives the trait to veterans and takes them off their posts */
+#define N_battle 0x863ca90
+#define N_has_watch 0x845b578
+#define N_my_watch 0x845b738
+#define N_fire_guard 0x8459578
+static void retire(void){for(int i=0;i<nP;i++){Per*q=&P[i];if(!q->seen||(!q->war&&q->age<60)||!isobj(g_soul[i]))continue;
+ RV t=ask0(g_soul[i],N_traits);int has=val(ask1(t,N_has_trait,text(T[3].id)))>0.5,v=vet(q);if(v!=has)ask1(t,v?N_attach:N_detach,text(T[3].id));if(!v||q->camp)continue;
+ RV ac=ask0(g_soul[i],N_actor);if(!isobj(ac))continue;if(on_patrol(i)){RV*w[1]={&ac};script(F_job_reset,toinst(&g_soul[i]),1,w);}
+ RV b=get(ac,N_battle);if(isobj(b)&&val(ask0(b,N_has_watch))>0.5){RV g=ask0(b,N_my_watch);if(isobj(g))ask1(g,N_fire_guard,ac);}}}
+static void homes_pass(int day){g_moves=0;settle();if(!day)nearer_work();retire();remember(day);
  if(g_moves||g_swaps||g_apart){char s[120]="moved ";cati(s,g_moves);cat(s,", work places swapped ");cati(s,g_swaps);cat(s,", couples apart ");cati(s,g_apart);logs(s);}g_swaps=0;}
 
 /* ---------- hooks ---------- */
@@ -137,8 +150,45 @@ static RV* h_patrol(void*self,void*other,RV*r,int n,RV**a){COUNT(4);
   if(!any)continue;for(int i=1;i<c;i++){RV x=t[i];u8 y=rk[i];int j=i;for(;j>0&&rk[j-1]>y;j--)t[j]=t[j-1],rk[j]=rk[j-1];t[j]=x;rk[j]=y;}
   RV*v[1]={&l};for(int i=0;i<c;i++)builtin(B_pop,1,v);for(int i=0;i<c;i++){RV*w[2]={&l,&t[i]};builtin(B_push,2,w);}}
  return o_patrol(self,other,r,n,a);}
-/* women with child stay off patrol */
-static RV* h_fit(void*self,void*other,RV*r,int n,RV**a){COUNT(8);RV*x=o_fit(self,other,r,n,a);if(!g_v||!g_ready||!(val(*x)>0.5))return x;for(int k=0;k<n;k++){Fam*f=isobj(*a[k])?whose(*a[k]):0;if(f&&f->due){x->d=0;x->flags=0;x->kind=13;break;}}return x;}
+/* women with child and veterans stay off patrol */
+static RV* h_fit(void*self,void*other,RV*r,int n,RV**a){COUNT(8);RV*x=o_fit(self,other,r,n,a);if(!g_v||!g_ready||!(val(*x)>0.5))return x;for(int k=0;k<n;k++){Fam*f=isobj(*a[k])?whose(*a[k]):0;if(f&&(f->due||f->vet)){x->d=0;x->flags=0;x->kind=13;break;}}return x;}
+/* veterans: not for watchtowers, not as bodyguards, no training, no squads; their number makes the training of others better */
+static Script o_tower,o_guard1,o_guard2,o_train,o_army,o_exp;
+static int old_hand(int n,RV**a){if(!g_v||!g_ready)return 0;for(int k=0;k<n;k++)if(isobj(*a[k])){Fam*f=whose(*a[k]);if(f&&f->vet)return 1;}return 0;}
+static RV* h_tower(void*self,void*other,RV*r,int n,RV**a){return old_hand(n,a)?ret_num(r,0,13):o_tower(self,other,r,n,a);}
+static RV* h_guard1(void*self,void*other,RV*r,int n,RV**a){return old_hand(n,a)?ret_num(r,0,13):o_guard1(self,other,r,n,a);}
+static RV* h_guard2(void*self,void*other,RV*r,int n,RV**a){return old_hand(n,a)?ret_num(r,0,13):o_guard2(self,other,r,n,a);}
+static RV* h_train(void*self,void*other,RV*r,int n,RV**a){return old_hand(n,a)?ret_undef(r):o_train(self,other,r,n,a);} /* the training ground for this warrior: none */
+static RV* h_army(void*self,void*other,RV*r,int n,RV**a){ /* why this person cannot join a squad; the window shows the reason on the card */
+ if(!old_hand(n,a))return o_army(self,other,r,n,a);S_=self;O_=other;RV h=text("hint_fam_no_army");RV*v[1]={&h};*r=script(0x2a0b5d0,self,1,v);return r;}
+static RV* h_exp(void*self,void*other,RV*r,int n,RV**a){RV*x=o_exp(self,other,r,n,a);if(g_v&&g_ready){int b=vet_boost(veterans());if(b){double d=val(*x)*(1+b*.01);x->d=d;x->flags=0;x->kind=0;}}return x;}
+/* children of the town are not children of lords: a hint of their own for the trait "Child", and no ACTION button in their window */
+#define N_hint_name 0x84095a8
+#define N_soul 0x8405a18
+#define N_list 0x844dac8 /* list_of_traits */
+#define N_appoint 0x8447328
+#define N_clear 0x8508f88
+static int is_text(RV v,const char*b){const char*a=str(v);while(*a&&*a==*b)a++,b++;return !*a&&!*b;}
+static Script o_traits,o_actions;
+static int has_field(RV o,const char*n){RV a=text(n);RV*v[2]={&o,&a};return val(builtin(B_has_field,2,v))>0.5;} /* groups of traits in the list have no hint of their own */
+static int young(RV s){Fam*f=isobj(s)?whose(s):0;return f&&f->kid;}
+static void kid_hints(RV l,int deep){int c=alen(l);for(int i=0;i<c;i++){RV t=item(l,i);if(!isobj(t))continue; /* the window shows groups, which hold the traits */
+ if(!deep&&has_field(t,"list_of_traits"))kid_hints(get(t,N_list),1);if(!has_field(t,"hint_name")||!is_text(get(t,N_hint_name),"hint_kid"))continue;RV h=text("hint_fam_child");setvar(&t,N_hint_name,&h);}}
+static RV* h_traits(void*self,void*other,RV*r,int n,RV**a){RV*x=o_traits(self,other,r,n,a);if(!g_v||!g_ready)return x;S_=self;O_=other;RV tr=STRUCT(self);if(!young(ask0(tr,N_owner)))return x;
+ kid_hints(*x,0);return x;}
+static RV* h_actions(void*self,void*other,RV*r,int n,RV**a){RV*x=o_actions(self,other,r,n,a);if(!g_v||!g_ready)return x;S_=self;O_=other;RV me=STRUCT(self);
+ if(young(get(me,N_soul))){RV s=get(me,N_appoint);if(isobj(s))ask0(s,N_clear);}return x;}
+/* the news of a birth and of coming of age speak about lords (tutors, lesser lord): other words for the children of the town */
+static Script o_news,o_adult;static int g_bearing,g_adult;
+static RV* h_news(void*self,void*other,RV*r,int n,RV**a){static RV t[8];RV*w[8];
+ if(!g_v||!g_ready||(!g_bearing&&!g_adult)||n>8)return o_news(self,other,r,n,a);
+ for(int i=0;i<n;i++){w[i]=a[i];const char*to=0;
+  if(g_bearing&&is_text(*a[i],"hint_nt_character_was_born"))to="hint_fam_born";
+  if(g_adult&&is_text(*a[i],"notification.kid_grow"))to="notification.fam_kid_grow";
+  if(g_adult&&is_text(*a[i],"hint_display_event_new_untitled_lord"))to="hint_fam_adult";
+  if(to){t[i]=text(to);w[i]=&t[i];}}
+ return o_news(self,other,r,n,w);}
+static RV* h_adult(void*self,void*other,RV*r,int n,RV**a){if(g_v&&g_ready){S_=self;O_=other;RV me=STRUCT(self);RV s=ask0(me,N_owner);g_adult=isobj(s)&&whose(s)!=0;}RV*x=o_adult(self,other,r,n,a);g_adult=0;return x;}
 /* where a child without a bed of its own sleeps: the game has a kind of place for this, 6, but gives it only to children of lords */
 static RV kid_home(void*self){RV no=UNDEF,me=STRUCT(self),s=ask0(me,N_basic);Fam*f=isobj(s)?fam(s.i):0;Per*q=f&&f->kid?per(id_of(s)):0,*c=q?carer(q):0;if(!c)return no;RV p=soul(c->id);return isobj(p)?ask0(p,N_home):no;}
 static RV* h_parents(void*self,void*other,RV*r,int n,RV**a){COUNT(5);
