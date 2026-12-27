@@ -9,6 +9,7 @@
 #define N_mind_of 0x84425c8
 #define N_render 0x844ba68
 #define N_rescale 0x83fa1e8
+#define N_show_scale 0x83fc0a8 /* hands the size on to the drawing code */
 #define N_scale 0x83fcce8
 #define N_scale_head 0x83fddd8
 static RV combat(void){RV o=OBJ(12);return get(get(o,N_skills_data),N_combat);}
@@ -35,14 +36,18 @@ static void moods(void){RV t[NFM];for(int k=0;k<NFM;k++)t[k]=mood_type(FM[k].id)
   for(int j=0;j<NFM;j++)if(isobj(t[j])&&(g_moods_new||j+1==q->mm)&&j+1!=k&&K(ask1(md,N_mind_of,t[j]))!=5)ask1(md,N_detach_mind,t[j]);
   if(k&&isobj(t[k-1])&&K(ask1(md,N_mind_of,t[k-1]))==5)ask1(md,N_attach_mind,t[k-1]);q->mm=(u8)k;}
  g_moods_new=0;}
-/* ---------- size: children grow little by little; the game knows only one size for all of them ---------- */
+/* ---------- size: children grow little by little; the game knows only one size for all of them ----------
+   Shares of an adult (whom the game draws at ADULT). The head grows less than the body, so the young have a big head on a small body. */
+#define ADULT .82
 static Script o_scale;
 static RV* h_scale(void*self,void*other,RV*r,int n,RV**a){
  RV*x=o_scale(self,other,r,n,a);if(!g_v||!g_ready)return x;S_=self;O_=other;RV me=STRUCT(self),s=ask0(get(me,0x8404778),N_basic);if(!isobj(s))return x;Fam*f=fam(s.i);if(!f||!f->kid)return x;Per*q=per(id_of(s));if(!q||q->age>=18)return x;
- static const double G[][2]={{3,.60},{6,.70},{13,.85},{17,.97}};double k=interp(q->age,G,4);RV u=numb(k),v=numb(k<.8?k*1.04:k*.985);setvar(&me,N_scale,&u);setvar(&me,N_scale_head,&v);return x;}
-static void grow(void){for(int i=0;i<nP;i++)if(P[i].seen&&P[i].age<18&&isobj(g_soul[i])){
-  if(g_child==1&&P[i].age<17&&(g_h>>1)%2==0)ask1(g_soul[i],N_set_age,numb(P[i].age+1)); /* fast childhood: every year counts twice */
-  RV ac=ask0(g_soul[i],N_actor);if(isobj(ac)){RV c=get(ac,N_render);if(isobj(c))ask0(c,N_rescale);}}}
+ static const double G[][2]={{3,.50},{5,.55},{9,.70},{13,.83},{16,.94},{18,1}},HD[][2]={{3,.70},{5,.76},{9,.84},{13,.90},{16,.96},{18,1}};
+ RV u=numb(ADULT*interp(q->age,G,6)),v=numb(ADULT*interp(q->age,HD,6));setvar(&me,N_scale,&u);setvar(&me,N_scale_head,&v);return x;}
+static void resize(int i){RV ac=ask0(g_soul[i],N_actor);if(isobj(ac)){RV c=get(ac,N_render);if(isobj(c)){ask0(c,N_rescale);ask0(c,N_show_scale);}}}
+static void grow(int years){for(int i=0;i<nP;i++)if(P[i].seen&&P[i].age<20&&isobj(g_soul[i])){ /* up to 19: whoever has just come of age gets the adult size */
+  if(years&&g_child==1&&P[i].age<17&&(g_h>>1)%2==0)ask1(g_soul[i],N_set_age,numb(++P[i].age)); /* fast childhood: every year counts twice */
+  resize(i);}}
 /* children catch typhus half as often */
 static Script o_ill;
 static RV* h_ill(void*self,void*other,RV*r,int n,RV**a){if(g_v&&g_ready&&n>0&&isobj(*a[0])){Fam*f=whose(*a[0]);if(f&&f->kid&&rnd()<.5)return ret_undef(r);}return o_ill(self,other,r,n,a);}

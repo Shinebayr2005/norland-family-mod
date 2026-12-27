@@ -46,6 +46,8 @@ SETTINGS     Main menu > Mod, under "Family". Choose with the arrows, press Save
 
 GOOD TO KNOW
 - The game shows births in its own message list, separate from migration.
+- Point at the peasants at the top of the screen to see the number of children
+  and today's births. Point at "Children" there to see them by age.
 - The mod keeps family ties in %LOCALAPPDATA%\Strategy\family_mod.
   Your save files stay normal and open without the mod.
 
@@ -81,6 +83,8 @@ VORTEX-ООР СУУЛГАХ
 - Тариачид, дайчид үерхэж, гэрлэж, хүүхэдтэй болж, хөгширч, нас барна.
 - Хосууд нэг гэрт амьдарч, ойрхон ажиллана. Хэн ч гэргүй болохгүй.
 - Хүүхэд 5 настай төрж, аажмаар томорч, эцэг эхийн гэрт унтана.
+- Дэлгэцийн дээд талын тариачдын тоон дээр хулганаа аваачихад хүүхдийн тоо
+  харагдана. Тэндхийн "Children" дээр аваачвал насаар нь ангилж харуулна.
   18 нас хүрээд ажилд орно.
 - Дайчны хүүхэд combat 1-4 түвшинтэй эхэлнэ.
 - Хөгшин хүн нас барах хүртлээ ажиллана.

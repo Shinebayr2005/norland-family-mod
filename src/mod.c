@@ -88,6 +88,14 @@ static RV uuid_text(u64 v){char s[17];for(int i=0;i<16;i++)s[i]="0123456789abcde
 #define B_exists 0x8415d58
 #define B_map_set 0x8524e58
 #define B_map_find 0x8530178
+#define B_map_delete 0x83fedd8
+#define B_field_exists 0x845f3b8
+#define N_hints 0x840b0d8
+#define N_titles 0x844f5f8
+#define N_links 0x8430828
+#define N_lay_out 0x844a4d8
+#define N_rich 0x8446dd8
+#define N_rich_map 0x8430cc8
 #define B_map_size 0x83fccf8
 #define B_map_values 0x840f268
 #define B_sprite_add 0x85266e8
@@ -123,17 +131,42 @@ static int write_file(const char*path,const void*d,u32 n){char t[700];t[0]=0;cat
 
 /* ---------- births in the peasants' tooltip ---------- */
 static int g_ready,g_day,g_min,g_bday,g_bn; /* births shown for day g_bday */
-static void births_line(void){ /* adds a line of its own under migration to the game's tooltip text, in any language; takes it away when switched off */
+static void entry(RV map,const char*k,const char*t);
+static void redraw(const char*k){ /* the game lays out each hint once and keeps the result: drop it and have it done again from the new text */
+ RV d=*global(N_rich);if(!isobj(d))return;RV m=get(d,N_rich_map),a=text(k);if(K(m)==5)return;RV*v[2]={&m,&a};builtin(B_map_delete,2,v);ask1(d,N_lay_out,a);}
+static void own_hints(void){ /* words that open a hint of ours: the game must know their names, or it shows them in red. Gone after a change of language, so looked at each time */
+ static const char*const H2[3][2]={{"hint_fam_kids","Children"},{"hint_fam_births","Births"},{"hint_fam_grow","Growing Up"}};
+ RV l=*global(N_links),a=text(H2[0][0]);if(!isobj(l))return;RV*e[2]={&l,&a};if(val(builtin(B_field_exists,2,e))>0.5)return;
+ RV h=ask0(*global(N_lexicon),N_hints);if(!isobj(h))return;RV t=get(h,N_titles);
+ for(int i=0;i<3;i++){RV n=text(H2[i][0]),no=text("");RV*v[3]={&no,&n,&no};script(0x411cb60,toinst(&h),3,v); /* language, name, text */if(K(t)!=5)entry(t,H2[i][0],H2[i][1]);}
+ script(0x411e230,toinst(&h),0,NULL);}
+static int same_str(const char*a,const char*b){while(*a&&*a==*b)a++,b++;return *a==*b;}
+#define BLUE "<color=16110239>" /* the game's own colours for men and women */
+#define PINK "<color=13152241>"
+static void of_each(char*s,int boys,int girls){
+ if(boys){cat(s,BLUE);cati(s,boys);cat(s,boys>1?" boys</color>":" boy</color>");}if(boys&&girls)cat(s,", ");
+ if(girls){cat(s,PINK);cati(s,girls);cat(s,girls>1?" girls</color>":" girl</color>");}}
+static int kids_text(RV m){ /* how many children live here, and the hint that splits them by age and sex. The word that opens another hint also makes this one stay on screen: the game pins only hints with such a word */
+ static const u8 TO[4]={5,10,14,17};static const char*const L[4]={"\n$ 0-5 years: ","\n$ 6-10 years: ","\n$ 11-14 years: ","\n$ 15-17 years: "};
+ int c[4][2]={{0}},t[2]={0};for(int i=0;i<nP;i++)if(P[i].seen&&P[i].age<18){int j=0,g=!P[i].male;while(P[i].age>TO[j])j++;c[j][g]++;t[g]++;}
+ static char s[900];static const char*last;s[0]=0;cat(s,"Young people of this town. They are <hint=hint_fam_grow>growing up</hint>.");
+ if(t[0]+t[1]){cat(s,"\n$ <b>Total:</b> ");of_each(s,t[0],t[1]);}
+ for(int j=0;j<4;j++){int n=c[j][0]+c[j][1];cat(s,L[j]);cat(s,"<b>");cati(s,n);cat(s,"</b>");if(n){cat(s," (");of_each(s,c[j][0],c[j][1]);cat(s,")");}}
+ if(!last||!same_str(last,s))last=keep(s);if(last){entry(m,"hint_fam_kids",last);redraw("hint_fam_kids");}return t[0]+t[1];}
+static const char* copy_past(char*s,const char*p,const char*what){ /* copies up to and with these words; when they are missing, nothing, and p stays */
+ u32 w=len(what);for(const char*q=p;*q;q++){u32 i=0;while(i<w&&q[i]==what[i])i++;if(i<w)continue;
+  u32 h=(u32)(q-p)+w,e=len(s);memcpy(s+e,p,h);s[e+h]=0;return p+h;}return p;}
+static void births_line(void){ /* adds lines of its own, children and births, to the game's tooltip text, in any language; takes it away when switched off */
  static const char*mine,*orig;RV m=get(*global(N_lexicon),N_entries);if(K(m)==5)return;
  RV key=text("hint_ico_peasant_new2");RV*f[2]={&m,&key};RV v=builtin(B_map_find,2,f);const char*now=str(v);if(!now[0])return;
- int same_text=0;if(mine){const char*a=now,*b=mine;while(*a&&*a==*b)a++,b++;same_text=*a==*b;}
+ int same_text=mine&&same_str(now,mine);
  if(!same_text&&!(orig=keep(now)))return;
- const char*p=orig,*to=orig;static const char A[]="{migrants_arrive}";
- if(g_v&&g_ready){for(;*p;p++){int i=0;while(A[i]&&p[i]==A[i])i++;if(!A[i])break;}
-  static char s[8192];u32 h=(u32)(p-orig)+sizeof A-1;if(!*p||len(orig)>8000)return;
-  memcpy(s,orig,h);s[h]=0;cat(s,"\n$ <hint=hint_fam_births>Births</hint> today: ");cati(s,g_bday==g_day?g_bn:0);cat(s,", expected: ");cati(s,expected());cat(s,orig+h);
-  if(!(to=keep(s)))to=orig;}
- if(to!=orig||same_text){RV t=text(to);RV*e[3]={&m,&key,&t};builtin(B_map_set,3,e);}
+ const char*to=orig;static char s[8192];own_hints();
+ if(g_v&&g_ready){if(len(orig)>7600)return;s[0]=0;const char*p=orig;
+  p=copy_past(s,p,"{peasant_inspired}");if(p!=orig){cat(s,"\n$ <hint=hint_fam_kids>Children:</hint> ");cati(s,kids_text(m));}
+  const char*was=p;p=copy_past(s,p,"{migrants_arrive}");if(p!=was){cat(s,"\n$ <hint=hint_fam_births>Births</hint> today: ");cati(s,g_bday==g_day?g_bn:0);cat(s,", expected: ");cati(s,expected());}
+  cat(s,p);if(p==orig||!(to=keep(s)))to=orig;}
+ if(to!=orig||same_text){RV t=text(to);RV*e[3]={&m,&key,&t};builtin(B_map_set,3,e);redraw("hint_ico_peasant_new2");}
  mine=to==orig?NULL:to;
 }
 
@@ -151,7 +184,7 @@ static void entry(RV map,const char*k,const char*t){RV a=text(k),b=text(t);RV*v[
 static void texts(void){ /* the game swaps its table when the language changes, so this is repeated */
  RV m=get(*global(N_lexicon),N_entries);if(K(m)==5)return;
  for(int i=0;i<3;i++){entry(m,T[i].key,T[i].name);entry(m,T[i].hkey,T[i].hint);entry(m,H[i].key,H[i].name);entry(m,H[i].hkey,H[i].hint);}
- mood_texts(m);entry(m,"hint_fam_births","Births\nChildren of the town's families. They are not counted as migrants.\nExpected: women who are with child now.");
+ mood_texts(m);entry(m,"hint_fam_grow","Children come to town at the age of 5 and live at their parents'. A year is 2 game days, or 1 if you chose a fast childhood. At 18 they start work and may marry.");entry(m,"hint_fam_births","<hint=hint_fam_kids>Children</hint> of the town's families. They are not counted as migrants.\nExpected: women who are with child now.");
 }
 static int has_trait_type(const char*id){RV a=text(id);RV*v[1]={&a};return val(script(0x5459aa0,S_,1,v))>0.5;}
 static void trait_type(const char*id,const char*key){RV a=text(id),b=text(key);RV*v[2]={&a,&b};script(0x545a650,S_,2,v);}
@@ -273,7 +306,7 @@ static void pass(int h){
  if(!(h&1)){int famine=g_hungry*5>=g_n[1];day_pass(h,famine);
   if(!famine){static int L[256];int cap=(g_n[1]+g_n[2])/20;if(cap<2)cap=2;if(cap>256)cap=256;int n=due_list(h,cap,L);for(int i=0;i<n;i++)born+=bear(L[i],h);}
   if(born){read_people();read_homes();}
-  life_day(h,famine);skills();int dead=bury();moods();grow();g_bday=h>>1;g_bn=born;
+  life_day(h,famine);skills();int dead=bury();moods();grow(1);g_bday=h>>1;g_bn=born;
   int cp=0;for(int i=0;i<nP;i++)cp+=P[i].seen&&P[i].sp;
   char s[300]="day ";cati(s,h>>1);cat(s,": peasants ");cati(s,g_n[1]);cat(s,", warriors ");cati(s,g_n[2]);cat(s,", couples ");cati(s,cp/2);cat(s,", new courting ");cati(s,g_court);cat(s,", broken up ");cati(s,g_part);cat(s,", conceived ");cati(s,g_conc);cat(s,", expected ");cati(s,expected());cat(s,", born ");cati(s,born);cat(s,", died of old age ");cati(s,dead);cat(s,", divorced ");cati(s,g_div);cat(s,", affairs ");cati(s,g_aff);if(famine)cat(s,", famine");logs(s);}
  if(!read_people())return;read_homes();homes_pass(!(h&1));
@@ -311,7 +344,7 @@ if(++tick%6)return x;S_=self;O_=other;
  int h=day*2+(hour>=20);
  if(!g_ready){RV w=OBJ(22),pf=get(get(w,N_factions),N_player);if(!isobj(pf)||val(ask0(ask1(pf,N_by_strata,numb(1)),N_count))<1)return x;
   add_types();load_families(h);g_ready=1;g_moods_new=1;if(read_people()){read_homes(); /* while loading, the game deals out the beds anew: bring couples together again at once */
-   g_moves=0;settle();remember(0);if(g_moves){char s[60]="after loading: moved ";cati(s,g_moves);logs(s);}}births_line();return x;}
+   g_moves=0;settle();remember(0);if(g_moves){char s[60]="after loading: moved ";cati(s,g_moves);logs(s);}grow(0);}births_line();return x;}
  static int shown;if(h>g_h){pass(h);births_line();}else if(shown!=g_day)births_line();
  shown=g_day;
  return x;
