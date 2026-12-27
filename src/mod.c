@@ -106,6 +106,14 @@ static void apply(void);
 SET(DEF)
 #define ROWS(n,key,label,num,def,...) {label,text_##n,step_##n,begin_##n,save_##n},
 static const Row ROW[]={SET(ROWS)};
+/* shown when the pointer rests on the row: what it does, what each value means, what is different from the game */
+static const char*const HINTS[]={
+ "Family Mod\nPeasants and warriors court, marry, share a home, have children and grow old.\n\nOn: the settings below are used.\nOff: nothing below happens. Families and children already in the town stay.\n\nWithout the mod: peasants never marry, have no children and do not die of old age. The town grows only by migration.",
+ "Birth Rate\nHow often married couples have a child.\n\nOff: no new pregnancies. Children already expected are still born.\nLow: 40% fewer than Normal.\nNormal: the pace the mod is balanced for.\nHigh: 50% more than Normal.\n\nHunger, low mood, age and having no home lower the chance.\nWithout the mod: peasants have no children.",
+ "Childhood\nHow long children grow before they start to work. A child joins the town at age 5 and works from 18. One year is 2 game days.\n\nRealistic: 26 game days.\nFast: 13 game days. Children age twice as fast.\nBorn adult: joins at age 18 and works at once.\n\nChildren need food and a place to sleep, and a parent works one hour less a day.\nWithout the mod: there are no peasant children.",
+ "Marriage\nHow quickly single adults find a partner. Age, culture, distance and childhood friendship decide who fits whom.\n\nSlow: courting starts half as often as Normal.\nNormal: the pace the mod is balanced for.\nFast: courting starts twice as often.\n\nCouples who are already married are not affected.\nWithout the mod: peasants do not marry.",
+ "Old Age\nThe chance that a peasant of 60 or more dies of old age. It grows by a tenth with every year of life.\n\nOff: nobody dies of old age.\nGentle: 1% a day at 60.\nNormal: 2% a day at 60.\nHarsh: 4% a day at 60.\n\nOld peasants work until the end. Warriors and lords are not affected.\nWithout the mod: peasants do not die of old age."};
+_Static_assert(sizeof HINTS/sizeof*HINTS==sizeof ROW/sizeof*ROW,"one explanation for each row");
 static void apply(void){static const double B_[]={0,.6,1,1.5},M_[]={.5,1,2},O[]={0,.5,1,2};s_birth=B_[g_birth];s_marry=M_[g_wed];s_old=O[g_old];}
 
 /* ---------- the mod's own files ---------- */
@@ -273,6 +281,11 @@ static void pass(int h){
 }
 static Script o_step,o_save,o_load;
 #ifdef PROBE
+/* a pointer of our own for tests, read from family_mod.mouse, so the real one stays free */
+typedef struct {int x,y;} Pt;static int (__stdcall*o_cur)(Pt*);
+static int __stdcall h_cur(Pt*p){int x=(int)GetPrivateProfileIntA("t","x",-1,".\\family_mod.mouse");if(x<0)return o_cur(p);p->x=x;p->y=(int)GetPrivateProfileIntA("t","y",0,".\\family_mod.mouse");return 1;}
+static void own_pointer(void){void*f=GetProcAddress(LoadLibraryA("user32.dll"),"GetCursorPos");u32 pe=*(u32*)(B+60),d=*(u32*)(B+pe+24+112+12*8),n=*(u32*)(B+pe+24+112+12*8+4),old;
+ for(void**a=(void**)(B+d);(u8*)a<B+d+n;a++)if(*a==f){VirtualProtect(a,8,4,&old);o_cur=f;*a=h_cur;VirtualProtect(a,8,old,&old);logs("own pointer ready");return;}logs("own pointer: not imported");}
 static void*g_box[2];static int g_nbox;static Script o_mark; /* click parts of the checkboxes of the open window, in order */
 static RV* h_mark(void*self,void*other,RV*r,int n,RV**a){int k=0;while(k<g_nbox&&g_box[k]!=self)k++;if(k==g_nbox&&k<2)g_box[g_nbox++]=self;return o_mark(self,other,r,n,a);}
 static void press(int k,void*other){RV r=UNDEF;if(k<g_nbox)((Script)AT(0x25af840))(g_box[k],other,&r,0,NULL);} /* what the game runs on a click */
@@ -316,9 +329,12 @@ static int mod_start(void*self){
  u64 t;GetSystemTimeAsFileTime(&t);f_seed=(t^(u64)GetTickCount()<<32)*0x9e3779b97f4a7c15ull|1;
 #define READ(n,key,label,num,def,...) {u32 v=(u32)GetPrivateProfileIntA("mod",key,def,g_ini);g_##n=v<num?(int)v:def;}
  SET(READ) apply();
+#ifdef PROBE
+ own_pointer();
+#endif
  for(int i=0;i<NHK;i++)*(void**)HK[i].from=hook(HK[i].at,HK[i].to,HK[i].n);g_roof=roof;g_leave=part;
  o_step=hook(0x5badec0,h_step,5);o_save=hook(0x2406ef0,h_save,7);o_load=hook(0x240b0d0,h_load,5);
- int first=!g_hub->count;for(u32 i=0;i<sizeof ROW/sizeof*ROW;i++)add_row(&ROW[i],i?2:1);logs(first?"loaded first":"loaded after another mod");
+ int first=!g_hub->count;for(u32 i=0;i<sizeof ROW/sizeof*ROW;i++)add_row(&ROW[i],i?2:1,HINTS[i]);logs(first?"loaded first":"loaded after another mod");
 #ifdef PROBE /* test build: also loads the test tool */
  LoadLibraryA("family_probe.dll");
 #endif

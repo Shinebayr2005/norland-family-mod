@@ -38,6 +38,7 @@ WHAT IT DOES
 
 SETTINGS     Main menu > Mod, under "Family". Choose with the arrows, press Save.
              The checkbox before the title turns the mod on and off.
+             Hold the mouse over a line to read what it does.
   Birth Rate   Off / Low / Normal / High
   Childhood    Realistic (26 days) / Fast (13 days) / Born adult
   Marriage     Slow / Normal / Fast
@@ -89,6 +90,7 @@ VORTEX-ООР СУУЛГАХ
   ажиллана.
 
 Тохиргоо: Main menu > Mod > "Family" доорх мөрүүдийг сумаар сонгоод Save.
+          Мөр дээр хулганаа тогтооход тайлбар нь гарна (англиар).
 Унтраах:  "Family"-ийн өмнөх чагтыг авч Save. Тохиргоонууд нь саарал болно.
 Устгах:   avrt.dll, family_mod.ini, family_mod.log гурвыг устгана.
           Хүүхдүүд хотод үлдэнэ, хадгалалт хэвийн нээгдэнэ.
