@@ -14,15 +14,15 @@ Players: installation steps, rules and settings are in [README.txt](README.txt),
 
 The mod is an `avrt.dll` placed next to `Norland.exe`. It passes the normal Windows calls on to the real `avrt.dll` and changes game functions in memory while the game runs. No game file is changed, and it does not connect to the internet. Family ties are kept in `%LOCALAPPDATA%\Strategy\family_mod`, so save files stay normal.
 
-| File | Purpose |
-|---|---|
-| `src/family.h` | The rules: courting, marriage, birth, ageing, divorce |
-| `src/town.h` | Homes, work places, working hours and patrols |
-| `src/life.h` | Growing up, dying, skills and moods |
-| `src/mod.c` | The game calls, settings, time, saving and hooks |
-| `src/common.h` | Shared code: the Mod button and the window |
-| `src/icons.h`, `art/` | The trait icons and the scripts that draw them |
-| `src/test/` | Runs the rules in made-up towns and checks them |
+| File                  | Purpose                                               |
+| --------------------- | ----------------------------------------------------- |
+| `src/family.h`        | The rules: courting, marriage, birth, ageing, divorce |
+| `src/town.h`          | Homes, work places, working hours and patrols         |
+| `src/life.h`          | Growing up, dying, skills and moods                   |
+| `src/mod.c`           | The game calls, settings, time, saving and hooks      |
+| `src/common.h`        | Shared code: the Mod button and the window            |
+| `src/icons.h`, `art/` | The trait icons and the scripts that draw them        |
+| `src/test/`           | Runs the rules in made-up towns and checks them       |
 
 ## Build
 
@@ -47,10 +47,6 @@ python test/town.py
 ## After a game update
 
 The addresses in the code are for one exact game version. After an update they have to be found again, and the version check in `supported()` changed. Do not just remove the check: the game could crash.
-
-## Credits
-
-The idea of peasant families comes from the "Peasant Families" mod by hkyss. This is separate code with its own rules. Norland is made by Long Jaunt. This project is not made or supported by them and includes no game code.
 
 ## License
 

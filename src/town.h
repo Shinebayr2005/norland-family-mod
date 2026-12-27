@@ -178,17 +178,14 @@ static RV* h_traits(void*self,void*other,RV*r,int n,RV**a){RV*x=o_traits(self,ot
  kid_hints(*x,0);return x;}
 static RV* h_actions(void*self,void*other,RV*r,int n,RV**a){RV*x=o_actions(self,other,r,n,a);if(!g_v||!g_ready)return x;S_=self;O_=other;RV me=STRUCT(self);
  if(young(get(me,N_soul))){RV s=get(me,N_appoint);if(isobj(s))ask0(s,N_clear);}return x;}
-/* the news of a birth and of coming of age speak about lords (tutors, lesser lord): other words for the children of the town */
-static Script o_news,o_adult;static int g_bearing,g_adult;
+/* the news of a birth speaks about lords (tutors): other words for the children of the town. The news of turning 12 and 18 come for lords only */
+static Script o_news;static int g_bearing;
 static RV* h_news(void*self,void*other,RV*r,int n,RV**a){static RV t[8];RV*w[8];
- if(!g_v||!g_ready||(!g_bearing&&!g_adult)||n>8)return o_news(self,other,r,n,a);
+ if(!g_v||!g_ready||!g_bearing||n>8)return o_news(self,other,r,n,a);
  for(int i=0;i<n;i++){w[i]=a[i];const char*to=0;
-  if(g_bearing&&is_text(*a[i],"hint_nt_character_was_born"))to="hint_fam_born";
-  if(g_adult&&is_text(*a[i],"notification.kid_grow"))to="notification.fam_kid_grow";
-  if(g_adult&&is_text(*a[i],"hint_display_event_new_untitled_lord"))to="hint_fam_adult";
+  if(is_text(*a[i],"hint_nt_character_was_born"))to="hint_fam_born";
   if(to){t[i]=text(to);w[i]=&t[i];}}
  return o_news(self,other,r,n,w);}
-static RV* h_adult(void*self,void*other,RV*r,int n,RV**a){if(g_v&&g_ready){S_=self;O_=other;RV me=STRUCT(self);RV s=ask0(me,N_owner);g_adult=isobj(s)&&whose(s)!=0;}RV*x=o_adult(self,other,r,n,a);g_adult=0;return x;}
 /* where a child without a bed of its own sleeps: the game has a kind of place for this, 6, but gives it only to children of lords */
 static RV kid_home(void*self){RV no=UNDEF,me=STRUCT(self),s=ask0(me,N_basic);Fam*f=isobj(s)?fam(s.i):0;Per*q=f&&f->kid?per(id_of(s)):0,*c=q?carer(q):0;if(!c)return no;RV p=soul(c->id);return isobj(p)?ask0(p,N_home):no;}
 static RV* h_parents(void*self,void*other,RV*r,int n,RV**a){COUNT(5);

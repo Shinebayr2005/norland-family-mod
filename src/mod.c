@@ -135,11 +135,11 @@ static void entry(RV map,const char*k,const char*t);
 static void redraw(const char*k){ /* the game lays out each hint once and keeps the result: drop it and have it done again from the new text */
  RV d=*global(N_rich);if(!isobj(d))return;RV m=get(d,N_rich_map),a=text(k);if(K(m)==5)return;RV*v[2]={&m,&a};builtin(B_map_delete,2,v);ask1(d,N_lay_out,a);}
 static void own_hints(void){ /* words that open a hint of ours: the game must know their names, or it shows them in red. Gone after a change of language, so looked at each time */
- static const char*const H2[17][2]={{"hint_fam_kids","Children"},{"hint_fam_births","Births"},{"hint_fam_grow","Growing Up"},{"hint_fam_veterans","Veterans"},{"hint_fam_no_army","Veteran"},{"hint_fam_child","Child"},{"hint_fam_born","A Child Is Born"},{"hint_fam_adult","Come of Age"},
+ static const char*const H2[16][2]={{"hint_fam_kids","Children"},{"hint_fam_births","Births"},{"hint_fam_grow","Growing Up"},{"hint_fam_veterans","Veterans"},{"hint_fam_no_army","Veteran"},{"hint_fam_child","Child"},{"hint_fam_born","A Child Is Born"},
   {"hint_trait_fam_born_here","Townborn"},{"hint_trait_fam_garrison_child","Garrison Child"},{"hint_trait_fam_two_peoples","Child of Two Peoples"},{"hint_trait_fam_veteran","Veteran"},{"hint_mind_fam_home1","Homeland"},{"hint_mind_fam_home2","Land of My Parents"},{"hint_mind_fam_home3","Land of My Ancestors"},{"hint_mind_fam_sorrow","Family Sorrow"},{"hint_mind_fam_joy","Family Happiness"}};
  RV l=*global(N_links),a=text(H2[0][0]);if(!isobj(l))return;RV*e[2]={&l,&a};if(val(builtin(B_field_exists,2,e))>0.5)return;
  RV h=ask0(*global(N_lexicon),N_hints);if(!isobj(h))return;RV t=get(h,N_titles);
- for(int i=0;i<17;i++){RV n=text(H2[i][0]),no=text("");RV*v[3]={&no,&n,&no};script(0x411cb60,toinst(&h),3,v); /* language, name, text */if(K(t)!=5)entry(t,H2[i][0],H2[i][1]);}
+ for(int i=0;i<16;i++){RV n=text(H2[i][0]),no=text("");RV*v[3]={&no,&n,&no};script(0x411cb60,toinst(&h),3,v); /* language, name, text */if(K(t)!=5)entry(t,H2[i][0],H2[i][1]);}
  script(0x411e230,toinst(&h),0,NULL);}
 static int same_str(const char*a,const char*b){while(*a&&*a==*b)a++,b++;return *a==*b;}
 #define BLUE "<color=16110239>" /* the game's own colours for men and women */
@@ -194,7 +194,6 @@ static void texts(void){ /* the game swaps its table when the language changes, 
  entry(m,"hint_fam_no_army","Warriors of 60 and more have served long enough. They stay at home and cannot join a squad.");
  entry(m,"hint_fam_child","A young resident under <b>18</b> years of age, born in this town to a peasant or warrior family.\n$ Lives at the parents' home and stays near them while <hint=hint_fam_grow>growing up</hint>.\n$ Does not work and cannot be given orders or an education.\n$ At <b>18</b> starts to work, may marry and can be hired as a warrior.\n$ If both parents die, relatives or another family take the child in, and the children share the parents' money.");
  entry(m,"hint_fam_born","A new child of a peasant or warrior family. The parents look after the child, so no tutor is needed.\n\nThe child lives with the parents while <hint=hint_fam_grow>growing up</hint> and starts to work at 18.");
- entry(m,"notification.fam_kid_grow","{name} has come of age.");entry(m,"hint_fam_adult","A child of this town has grown up. From now on this resident works like the others, may marry, and can be hired as a warrior.");
  mood_texts(m);entry(m,"hint_fam_grow","Children come to town at the age of 5 and live at their parents'. A year is 2 game days, or 1 if you chose a fast childhood. At 18 they start work and may marry.");entry(m,"hint_fam_births","<hint=hint_fam_kids>Children</hint> of the town's families. They are not counted as migrants.\nExpected: women who are with child now.");
 }
 static int has_trait_type(const char*id){RV a=text(id);RV*v[1]={&a};return val(script(0x5459aa0,S_,1,v))>0.5;}
@@ -373,7 +372,7 @@ static int mod_start(void*self){
   {0x15ac130,7,"\x48\x8b\xc4\x48\x89\x58\x08",h_enough,&o_enough},{0x2137050,7,"\x48\x8b\xc4\x48\x89\x58\x10",h_move,&o_move},{0x212bb50,5,"\x48\x89\x5c\x24\x08",h_choose,&o_choose},
   {0x1642890,7,"\x48\x8b\xc4\x48\x89\x58\x08",h_hours,&o_hours},{0x3ce21a0,7,"\x48\x8b\xc4\x48\x89\x58\x10",h_patrol,&o_patrol},{0x5b36620,5,"\x48\x89\x5c\x24\x08",h_parents,&o_parents},{0x5b34870,7,"\x48\x8b\xc4\x48\x89\x58\x08",h_kind,&o_kind},{0x5b37ac0,5,"\x48\x89\x5c\x24\x08",h_place,&o_place},{0x3ce0570,7,"\x48\x8b\xc4\x48\x89\x58\x08",h_fit,&o_fit},{0x1c078a0,7,"\x48\x8b\xc4\x48\x89\x58\x10",h_scale,&o_scale},{0x489ede0,5,"\x48\x89\x5c\x24\x20",h_ill,&o_ill},
   {0x59205d0,7,"\x48\x8b\xc4\x48\x89\x58\x08",h_tower,&o_tower},{0x1298e10,7,"\x48\x8b\xc4\x48\x89\x58\x08",h_guard1,&o_guard1},{0x1299190,7,"\x48\x8b\xc4\x48\x89\x58\x08",h_guard2,&o_guard2},
-  {0x4892530,5,"\x48\x89\x5c\x24\x08",h_train,&o_train},{0x4d75a30,5,"\x48\x89\x5c\x24\x08",h_army,&o_army},{0x1de37c0,5,"\x48\x89\x5c\x24\x08",h_exp,&o_exp},{0x547b110,7,"\x48\x8b\xc4\x48\x89\x58\x08",h_traits,&o_traits},{0x31769d0,5,"\x48\x89\x5c\x24\x08",h_actions,&o_actions},{0x2005410,7,"\x48\x8b\xc4\x48\x89\x58\x08",h_news,&o_news},{0x198ef00,7,"\x48\x8b\xc4\x48\x89\x58\x10",h_adult,&o_adult}};
+  {0x4892530,5,"\x48\x89\x5c\x24\x08",h_train,&o_train},{0x4d75a30,5,"\x48\x89\x5c\x24\x08",h_army,&o_army},{0x1de37c0,5,"\x48\x89\x5c\x24\x08",h_exp,&o_exp},{0x547b110,7,"\x48\x8b\xc4\x48\x89\x58\x08",h_traits,&o_traits},{0x31769d0,5,"\x48\x89\x5c\x24\x08",h_actions,&o_actions},{0x2005410,7,"\x48\x8b\xc4\x48\x89\x58\x08",h_news,&o_news}};
  enum{NHK=sizeof HK/sizeof*HK};
  if(!same(0x5badec0,a,6)||!same(0x2406ef0,b,7)||!same(0x240b0d0,c,6))return 0;for(int i=0;i<NHK;i++)if(!same(HK[i].at,(const u8*)HK[i].b,HK[i].n))return 0;
  u32 n=GetEnvironmentVariableA("LOCALAPPDATA",g_dir,400);if(!n||n>=400){logs("ERROR: no LOCALAPPDATA");return 0;}cat(g_dir,"\\Strategy\\family_mod\\");CreateDirectoryA(g_dir,NULL);
