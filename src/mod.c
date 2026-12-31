@@ -53,6 +53,7 @@ static RV uuid_text(u64 v){char s[17];for(int i=0;i<16;i++)s[i]="0123456789abcde
 #define N_factions 0x83f24b8
 #define N_player 0x86b20a0
 #define N_by_strata 0x841a588
+#define N_all 0x844ba58        /* get_souls_filter(): everybody, children too */
 #define N_to_array 0x841aae8
 #define N_count 0x84d16a8
 #define N_uuid 0x83f9618
@@ -106,7 +107,7 @@ static int alive_object(int n){RV a=numb(n);RV*v[1]={&a};return val(builtin(B_ex
 /* ---------- settings ---------- */
 /* one row each: name in the .ini, number of values, default, the values. g_: active, e_: being edited in the window */
 #define SET(X) X(v,"enabled","Family",2,1,"Off","On") X(birth,"birth_rate","Birth Rate",4,2,"Off","Low","Normal","High") X(child,"childhood","Childhood",3,0,"Realistic (26 days)","Fast (13 days)","Born adult") \
- X(wed,"marriage","Marriage",3,1,"Slow","Normal","Fast") X(old,"old_age","Old Age",4,2,"Off","Gentle","Normal","Harsh")
+ X(wed,"marriage","Marriage",3,1,"Slow","Normal","Fast") X(split,"divorce","Divorce",4,2,"Off","Low","Normal","High") X(old,"old_age","Old Age",4,2,"Off","Gentle","Normal","Harsh")
 static void apply(void);
 #define DEF(n,key,label,num,def,...) static int g_##n=def,e_##n;static const char*const T_##n[]={__VA_ARGS__};static const char* text_##n(void){return T_##n[e_##n];}\
  static void step_##n(int d){e_##n=(e_##n+(d>0?1:num-1))%num;} static void begin_##n(void){e_##n=g_##n;}\
@@ -117,12 +118,13 @@ static const Row ROW[]={SET(ROWS)};
 /* shown when the pointer rests on the row: what it does, what each value means, what is different from the game */
 static const char*const HINTS[]={
  "Family Mod\nPeasants and warriors court, marry, share a home, have children and grow old.\n\nOn: the settings below are used.\nOff: nothing below happens. Families and children already in the town stay.\n\nWithout the mod: peasants never marry, have no children and do not die of old age. The town grows only by migration.",
- "Birth Rate\nHow often married couples have a child.\n\nOff: no new pregnancies. Children already expected are still born.\nLow: 40% fewer than Normal.\nNormal: the pace the mod is balanced for.\nHigh: 50% more than Normal.\n\nHunger, low mood, age and having no home lower the chance.\nWithout the mod: peasants have no children.",
+ "Birth Rate\nHow often married couples have a child.\n\nOff: no new pregnancies. Children already expected are still born.\nLow: 40% fewer than Normal.\nNormal: the pace the mod is balanced for.\nHigh: 50% more than Normal.\n\nA child follows only from a night the couple spent together at home. Hunger, low mood, age and having no home lower the chance.\nWithout the mod: peasants have no children.",
  "Childhood\nHow long children grow before they start to work. A child joins the town at age 5 and works from 18. One year is 2 game days.\n\nRealistic: 26 game days.\nFast: 13 game days. Children age twice as fast.\nBorn adult: joins at age 18 and works at once.\n\nChildren need food and a place to sleep, and a parent works one hour less a day.\nWithout the mod: there are no peasant children.",
  "Marriage\nHow quickly single adults find a partner. Age, culture, distance and childhood friendship decide who fits whom.\n\nSlow: courting starts half as often as Normal.\nNormal: the pace the mod is balanced for.\nFast: courting starts twice as often.\n\nCouples who are already married are not affected.\nWithout the mod: peasants do not marry.",
+ "Divorce\nHow often married couples part.\n\nOff: nobody divorces.\nLow: less than half as often as Normal.\nNormal: rare. The pace the mod is balanced for.\nHigh: 4 times as often as Normal.\n\nClose couples and couples with children part less often. An affair that is found out can end a marriage. Affairs themselves do not depend on this setting.\nWithout the mod: peasants do not marry.",
  "Old Age\nThe chance that a peasant of 60 or more dies of old age. It grows by a tenth with every year of life.\n\nOff: nobody dies of old age.\nGentle: 1% a day at 60.\nNormal: 2% a day at 60.\nHarsh: 4% a day at 60.\n\nOld peasants work until the end. Warriors of 60 become veterans: they stay at home, no longer fight, and help to train the others. The game itself decides when warriors and lords die.\nWithout the mod: peasants do not die of old age."};
 _Static_assert(sizeof HINTS/sizeof*HINTS==sizeof ROW/sizeof*ROW,"one explanation for each row");
-static void apply(void){static const double B_[]={0,.6,1,1.5},M_[]={.5,1,2},O[]={0,.5,1,2};s_birth=B_[g_birth];s_marry=M_[g_wed];s_old=O[g_old];}
+static void apply(void){static const double B_[]={0,.6,1,1.5},M_[]={.5,1,2},O[]={0,.5,1,2},D[]={0,.4,1,4};s_split=D[g_split];s_birth=B_[g_birth];s_marry=M_[g_wed];s_old=O[g_old];}
 
 /* ---------- the mod's own files ---------- */
 static char g_dir[600]; /* ...\Strategy\family_mod\ */
@@ -130,16 +132,21 @@ static int write_file(const char*path,const void*d,u32 n){char t[700];t[0]=0;cat
  int ok=WriteFile(h,d,n,&w,NULL)&&w==n;CloseHandle(h);if(ok&&MoveFileExA(t,path,1))return 1;DeleteFileA(t);return 0;}
 
 /* ---------- children, births and veterans in the game's texts ---------- */
-static int g_ready,g_day,g_min,g_bday,g_bn; /* births shown for day g_bday */
+static int g_ready,g_day,g_min,g_bday,g_bn,g_bwed,g_bdead,g_bdiv; /* births, weddings, deaths and divorces of day g_bday */
+static void count_from(int d){if(g_bday!=d){g_bday=d;g_bn=g_bwed=g_bdead=g_bdiv=0;}}
 static void entry(RV map,const char*k,const char*t);
 static void redraw(const char*k){ /* the game lays out each hint once and keeps the result: drop it and have it done again from the new text */
  RV d=*global(N_rich);if(!isobj(d))return;RV m=get(d,N_rich_map),a=text(k);if(K(m)==5)return;RV*v[2]={&m,&a};builtin(B_map_delete,2,v);ask1(d,N_lay_out,a);}
+#define NKIN 32 /* hints for the families of single people, used in turn (kin.h) */
+#define K8(a) a "0",a "1",a "2",a "3",a "4",a "5",a "6",a "7"
+static const char*const KIN[NKIN]={K8("hint_fam_kin_0"),K8("hint_fam_kin_1"),K8("hint_fam_kin_2"),K8("hint_fam_kin_3")};
 static void own_hints(void){ /* words that open a hint of ours: the game must know their names, or it shows them in red. Gone after a change of language, so looked at each time */
- static const char*const H2[16][2]={{"hint_fam_kids","Children"},{"hint_fam_births","Births"},{"hint_fam_grow","Growing Up"},{"hint_fam_veterans","Veterans"},{"hint_fam_no_army","Veteran"},{"hint_fam_child","Child"},{"hint_fam_born","A Child Is Born"},
-  {"hint_trait_fam_born_here","Townborn"},{"hint_trait_fam_garrison_child","Garrison Child"},{"hint_trait_fam_two_peoples","Child of Two Peoples"},{"hint_trait_fam_veteran","Veteran"},{"hint_mind_fam_home1","Homeland"},{"hint_mind_fam_home2","Land of My Parents"},{"hint_mind_fam_home3","Land of My Ancestors"},{"hint_mind_fam_sorrow","Family Sorrow"},{"hint_mind_fam_joy","Family Happiness"}};
+ static const char*const H2[18][2]={{"hint_fam_kids","Children"},{"hint_fam_births","Births"},{"hint_fam_grow","Growing Up"},{"hint_fam_veterans","Veterans"},{"hint_fam_no_army","Veteran"},{"hint_fam_child","Child"},{"hint_fam_born","A Child Is Born"},
+  {"hint_trait_fam_born_here","Townborn"},{"hint_trait_fam_garrison_child","Garrison Child"},{"hint_trait_fam_two_peoples","Child of Two Peoples"},{"hint_trait_fam_veteran","Veteran"},{"hint_trait_fam_orphan","Orphan"},{"hint_trait_fam_family","Family"},{"hint_mind_fam_home1","Homeland"},{"hint_mind_fam_home2","Land of My Parents"},{"hint_mind_fam_home3","Land of My Ancestors"},{"hint_mind_fam_sorrow","Family Sorrow"},{"hint_mind_fam_joy","Family Happiness"}};
  RV l=*global(N_links),a=text(H2[0][0]);if(!isobj(l))return;RV*e[2]={&l,&a};if(val(builtin(B_field_exists,2,e))>0.5)return;
  RV h=ask0(*global(N_lexicon),N_hints);if(!isobj(h))return;RV t=get(h,N_titles);
- for(int i=0;i<16;i++){RV n=text(H2[i][0]),no=text("");RV*v[3]={&no,&n,&no};script(0x411cb60,toinst(&h),3,v); /* language, name, text */if(K(t)!=5)entry(t,H2[i][0],H2[i][1]);}
+ for(int i=0;i<18;i++){RV n=text(H2[i][0]),no=text("");RV*v[3]={&no,&n,&no};script(0x411cb60,toinst(&h),3,v); /* language, name, text */if(K(t)!=5)entry(t,H2[i][0],H2[i][1]);}
+ for(int i=0;i<NKIN;i++){RV n=text(KIN[i]),no=text("");RV*v[3]={&no,&n,&no};script(0x411cb60,toinst(&h),3,v);if(K(t)!=5)entry(t,KIN[i],"Family");}
  script(0x411e230,toinst(&h),0,NULL);}
 static int same_str(const char*a,const char*b){while(*a&&*a==*b)a++,b++;return *a==*b;}
 #define BLUE "<color=16110239>" /* the game's own colours for men and women */
@@ -160,8 +167,13 @@ static const char* copy_past(char*s,const char*p,const char*what){ /* copies up 
 /* the game's own texts with something of ours in them, in any language; given back when switched off */
 /* add_...: writes the new beginning to s and returns the rest of the text; the text itself when nothing was added */
 static void of_veterans(char*s){int n=veterans();cat(s,"Warriors of this town who are 60 or older. They keep their pay, food and place among the warriors, but live at home and no longer fight, stand guard or train.\n$ Experience at the <hint=hint_bld_training_ground>Training Ground</hint>: <b>+");cati(s,vet_boost(n));cat(s,"%</b>\n$ Each veteran at home adds 10%, up to 50%.");}
+static void some(char*s,int n,const char*one,const char*many){if(n){if(s[0])cat(s,", ");cati(s,n);cat(s,n>1?many:one);}}
+static void today(char*s){ /* what happened in the town's families since the morning */
+ int now=g_bday==g_day,d=now?g_bdead:0;for(int i=0;i<nP;i++)d+=!P[i].seen&&P[i].homeless!=2&&gone(&P[i]); /* died a moment ago, not mourned yet */
+ char t[200];t[0]=0;if(now){some(t,g_bwed," wedding"," weddings");some(t,g_bn," birth"," births");}some(t,d," death"," deaths");if(now)some(t,g_bdiv," divorce"," divorces");
+ cat(s,t[0]?t:"no weddings, births or deaths");}
 static const char* add_peasants(char*s,const char*orig,RV m){const char*p=copy_past(s,orig,"{peasant_inspired}");if(p!=orig){cat(s,"\n$ <hint=hint_fam_kids>Children:</hint> ");cati(s,kids_text(m));}
- const char*was=p;p=copy_past(s,p,"{migrants_arrive}");if(p!=was){cat(s,"\n$ <hint=hint_fam_births>Births</hint> today: ");cati(s,g_bday==g_day?g_bn:0);cat(s,", expected: ");cati(s,expected());}return p;}
+ const char*was=p;p=copy_past(s,p,"{migrants_arrive}");if(p!=was){cat(s,"\n$ Today: ");today(s);cat(s,"\n$ <hint=hint_fam_births>Births</hint> expected: ");cati(s,expected());}return p;}
 static const char* add_warriors(char*s,const char*orig,RV m){const char*p=copy_past(s,orig,"{army_inspired}");if(p==orig)return p;cat(s,"\n$ <hint=hint_fam_veterans>Veterans:</hint> ");cati(s,veterans());
  char t[700];t[0]=0;of_veterans(t);const char*k=keep(t);if(k){entry(m,"hint_fam_veterans",k);redraw("hint_fam_veterans");}return p;}
 static const char* add_title(char*s,const char*orig,RV m){int n=veterans();if(!n)return orig;cat(s,orig);cat(s," (VETERANS: ");cati(s,n);cat(s,")");return orig+len(orig);}
@@ -178,11 +190,13 @@ static void own_lines(void){
 
 static void mood_texts(RV m);static void mood_types(void);
 /* ---------- new traits and moods ---------- */
-static const struct{const char*id,*key,*name,*hkey,*hint,*file;const u8*png;u32 n;}T[4]={
+static const struct{const char*id,*key,*name,*hkey,*hint,*file;const u8*png;u32 n;}T[6]={
  {"fam_born_here","trait.fam_born_here","Townborn","hint_trait_fam_born_here","This resident was born and raised in this town.","born.png",icon_born,sizeof icon_born},
  {"fam_garrison_child","trait.fam_garrison_child","Garrison Child","hint_trait_fam_garrison_child","Born in this town to a warrior.","garrison.png",icon_garrison,sizeof icon_garrison},
  {"fam_two_peoples","trait.fam_two_peoples","Child of Two Peoples","hint_trait_fam_two_peoples","Born in this town to parents of different cultures.","two.png",icon_two,sizeof icon_two},
- {"fam_veteran","trait.fam_veteran","Veteran","hint_trait_fam_veteran","An old warrior who has served long enough. Lives at home, no longer fights, and helps to train the others at the Training Ground.","veteran.png",icon_veteran,sizeof icon_veteran}};
+ {"fam_veteran","trait.fam_veteran","Veteran","hint_trait_fam_veteran","An old warrior who has served long enough. Lives at home, no longer fights, and helps to train the others at the Training Ground.","veteran.png",icon_veteran,sizeof icon_veteran},
+ {"fam_orphan","trait.fam_orphan","Orphan","hint_trait_fam_orphan","Lost a parent before the age of 18.\n$ As an adult sadder, and slower to find a spouse. This is twice as strong if both parents died.\n$ Growing up with relatives and a marriage each halve it. A child of one's own, or the age of 30, ends it.\n$ Whoever lost both parents learned early to stand alone and works <b>10%</b> faster for life.","orphan.png",icon_orphan,sizeof icon_orphan},
+ {"fam_family","trait.fam_family","Family","hint_trait_fam_family","This resident has relatives.","family.png",icon_family,sizeof icon_family}};
 static const struct{const char*id,*key,*name,*hkey,*hint;double v;}H[3]={ /* moods; the game wants a trait of the same name, nobody gets it */
  {"fam_home1","mind.fam_home1","Homeland","hint_mind_fam_home1","Born in this town.",3},
  {"fam_home2","mind.fam_home2","Land of My Parents","hint_mind_fam_home2","A parent of this resident was born here too.",4},
@@ -190,9 +204,9 @@ static const struct{const char*id,*key,*name,*hkey,*hint;double v;}H[3]={ /* moo
 static void entry(RV map,const char*k,const char*t){RV a=text(k),b=text(t);RV*v[3]={&map,&a,&b};builtin(B_map_set,3,v);}
 static void texts(void){ /* the game swaps its table when the language changes, so this is repeated */
  RV m=get(*global(N_lexicon),N_entries);if(K(m)==5)return;
- for(int i=0;i<4;i++){entry(m,T[i].key,T[i].name);entry(m,T[i].hkey,T[i].hint);}for(int i=0;i<3;i++){entry(m,H[i].key,H[i].name);entry(m,H[i].hkey,H[i].hint);}
+ for(int i=0;i<6;i++){entry(m,T[i].key,T[i].name);entry(m,T[i].hkey,T[i].hint);}for(int i=0;i<3;i++){entry(m,H[i].key,H[i].name);entry(m,H[i].hkey,H[i].hint);}
  entry(m,"hint_fam_no_army","Warriors of 60 and more have served long enough. They stay at home and cannot join a squad.");
- entry(m,"hint_fam_child","A young resident under <b>18</b> years of age, born in this town to a peasant or warrior family.\n$ Lives at the parents' home and stays near them while <hint=hint_fam_grow>growing up</hint>.\n$ Does not work and cannot be given orders or an education.\n$ At <b>18</b> starts to work, may marry and can be hired as a warrior.\n$ If both parents die, relatives or another family take the child in, and the children share the parents' money.");
+ entry(m,"hint_fam_child","A young resident under <b>18</b> years of age, born in this town to a peasant or warrior family.\n$ Lives at the parents' home and stays near them while <hint=hint_fam_grow>growing up</hint>.\n$ Does not work and cannot be given orders or an education.\n$ At <b>18</b> starts to work, if possible where a parent does, may marry and can be hired as a warrior.\n$ If both parents die, relatives or another family take the child in, and the children share the parents' money.");
  entry(m,"hint_fam_born","A new child of a peasant or warrior family. The parents look after the child, so no tutor is needed.\n\nThe child lives with the parents while <hint=hint_fam_grow>growing up</hint> and starts to work at 18.");
  mood_texts(m);entry(m,"hint_fam_grow","Children come to town at the age of 5 and live at their parents'. A year is 2 game days, or 1 if you chose a fast childhood. At 18 they start work and may marry.");entry(m,"hint_fam_births","<hint=hint_fam_kids>Children</hint> of the town's families. They are not counted as migrants.\nExpected: women who are with child now.");
 }
@@ -200,17 +214,18 @@ static int has_trait_type(const char*id){RV a=text(id);RV*v[1]={&a};return val(s
 static void trait_type(const char*id,const char*key){RV a=text(id),b=text(key);RV*v[2]={&a,&b};script(0x545a650,S_,2,v);}
 static RV mood_type(const char*id){RV a=text(id);RV*v[1]={&a};return script(0x26364b0,S_,1,v);}
 static void add_types(void){ /* needed before a save is read, or its people lose these traits */
- static RV spr[4]={UNDEF,UNDEF,UNDEF,UNDEF};if(!alive_object(12))return;texts();mood_types();
- for(int i=0;i<4;i++){
+ static RV spr[6]={UNDEF,UNDEF,UNDEF,UNDEF,UNDEF,UNDEF};if(!alive_object(12))return;texts();mood_types();
+ for(int i=0;i<6;i++){
   if(!has_trait_type(T[i].id)){trait_type(T[i].id,T[i].key);RV a=text(T[i].id),b=text(T[i].hkey),c=numb(94);RV*v[2]={&a,&b},*w[2]={&a,&c},*x[1]={&a};script(0x545ca90,S_,2,v);script(0x545c5e0,S_,2,w);
-   if(K(spr[i])==5){char p[700];p[0]=0;cat(p,g_dir);cat(p,T[i].file);if(write_file(p,T[i].png,T[i].n)){const char*k=keep(p);if(k){RV f=text(k),one=numb(1),no={{0},0,13},z=numb(0);RV*s[6]={&f,&one,&no,&no,&z,&z};spr[i]=builtin(B_sprite_add,6,s);}}}
-   if(K(spr[i])!=5&&!(K(spr[i])==0&&spr[i].d<0)){RV im=script(0x5388480,S_,1,x),z=numb(0);if(isobj(im)){setvar(&im,N_sprite,&spr[i]);setvar(&im,N_index,&z);}}else logs("ERROR: an icon could not be loaded");}
+   if(K(spr[i])==5){char p[700];p[0]=0;cat(p,g_dir);cat(p,T[i].file);if(write_file(p,T[i].png,T[i].n)){const char*k=keep(p);if(k){RV f=text(k),one=numb(1),no={{0},0,13},z=numb(0);RV*s[6]={&f,&one,&no,&no,&z,&z};spr[i]=builtin(B_sprite_add,6,s);}}} /* the window puts traits with the same frame number into one icon, so each gets its own; a picture of one frame shows that one for any number */
+   if(K(spr[i])!=5&&!(K(spr[i])==0&&spr[i].d<0)){RV im=script(0x5388480,S_,1,x),z=numb(1000+i);if(isobj(im)){setvar(&im,N_sprite,&spr[i]);setvar(&im,N_index,&z);}}else logs("ERROR: an icon could not be loaded");}
   if(i<3&&!has_trait_type(H[i].id))trait_type(H[i].id,H[i].key);
   if(i<3&&!isobj(mood_type(H[i].id))){RV a=text(H[i].id),b=numb(H[i].v),c=text(H[i].key),d=text(H[i].hkey);RV*v[4]={&a,&b,&c,&d};script(0x26356c0,S_,4,v);}}
 }
 
 /* ---------- saving: one snapshot per game save, found again by the time and people in it ---------- */
 typedef struct{u32 magic,per;int day,minute,np,nm,ns,h,boost,bday,bn,spare;u64 sum;}Head;
+#define TOLD (1<<30) /* of Head.spare, above the counts of the day: the file says which losses the families have been told of */
 #define MAGIC 0x314d464e
 #define MAXS 16384
 #define KEEP 1000
@@ -231,7 +246,7 @@ static int each_file(void(*f)(const char*path,const char*name)){char p[700];Find
 static char g_eldest[260];
 static void oldest(const char*p,const char*n){const char*a=n,*b=g_eldest;while(*a&&*a==*b)a++,b++;if(!g_eldest[0]||(u8)*a<(u8)*b){g_eldest[0]=0;cat(g_eldest,n);}} /* names begin with the time of writing */
 static void snapshot(void){
- if(!buffer())return;world_ids();Head*d=(Head*)g_buf;memset(d,0,sizeof *d);d->magic=MAGIC;d->per=sizeof(Per);d->day=g_day;d->minute=g_min;d->np=nP;d->nm=nM;d->ns=g_ns;d->h=g_h;d->boost=f_boost;d->bday=g_bday;d->bn=g_bn;
+ if(!buffer())return;world_ids();Head*d=(Head*)g_buf;memset(d,0,sizeof *d);d->magic=MAGIC;d->per=sizeof(Per);d->day=g_day;d->minute=g_min;d->np=nP;d->nm=nM;d->ns=g_ns;d->h=g_h;d->boost=f_boost;d->bday=g_bday;d->bn=g_bn;d->spare=TOLD|(g_bwed&1023)|(g_bdead&1023)<<10|(g_bdiv&1023)<<20;
  u8*q=g_buf+sizeof *d;memcpy(q,P,nP*sizeof(Per));q+=nP*sizeof(Per);memcpy(q,M,nM*sizeof(Pair));q+=nM*sizeof(Pair);memcpy(q,g_s,g_ns*8);q+=g_ns*8;d->sum=sum(g_buf+sizeof *d,(u64)(q-g_buf)-sizeof *d);
  u64 t;GetSystemTimeAsFileTime(&t);char p[700],x[17];for(int i=0;i<16;i++)x[i]="0123456789abcdef"[t>>(60-4*i)&15];x[16]=0;p[0]=0;cat(p,g_dir);cat(p,x);cat(p,".fam");
  if(!write_file(p,g_buf,(u32)(q-g_buf)))logs("ERROR: families could not be saved");
@@ -249,9 +264,9 @@ static void consider(const char*path,const char*name){ /* the same hour with the
  if(!g_best[0]||sc>g_score||(sc==g_score&&later)){g_score=sc;g_best[0]=g_bname[0]=0;cat(g_best,path);cat(g_bname,name);}
 }
 static void load_families(int h){
- nP=nM=0;f_boost=0;g_h=h;g_bday=g_bn=0;g_best[0]=g_bname[0]=0;if(!buffer())return;world_ids();each_file(consider);
+ nP=nM=0;f_boost=0;g_h=h;g_bday=g_bn=g_bwed=g_bdead=g_bdiv=0;g_best[0]=g_bname[0]=0;if(!buffer())return;world_ids();each_file(consider);
  if(!g_best[0]||!read_snap(g_best)){logs("no saved families for this game: starting new");return;}
- Head*d=(Head*)g_buf;u8*q=g_buf+sizeof *d;nP=d->np;nM=d->nm;memcpy(P,q,nP*sizeof(Per));memcpy(M,q+nP*sizeof(Per),nM*sizeof(Pair));f_boost=d->boost;g_h=d->h;g_bday=d->bday;g_bn=d->bn;
+ Head*d=(Head*)g_buf;u8*q=g_buf+sizeof *d;nP=d->np;nM=d->nm;memcpy(P,q,nP*sizeof(Per));memcpy(M,q+nP*sizeof(Per),nM*sizeof(Pair));if(!(d->spare&TOLD))for(int i=0;i<nP;i++)if(!P[i].seen)P[i].homeless=2; /* old losses of files from before mourning */f_boost=d->boost;g_h=d->h;g_bday=d->bday;g_bn=d->bn;g_bwed=d->spare&1023;g_bdead=d->spare>>10&1023;g_bdiv=d->spare>>20&1023;
  logs(g_score>=1e6?"families loaded":"families loaded from an earlier save");
 }
 
@@ -279,6 +294,8 @@ static int read_people(void){ /* 0: nothing readable now */
  /* for a while after loading the game leaves children born here out of its list: ask for them by number */
  for(int i=0;i<known;i++)if(P[i].seen&&!g_found[i]){RV o=soul(P[i].id);if(!isobj(o)||!(val(ask0(o,N_alive))>0.5))continue;
   RV f=ask0(o,N_faction);int s=(int)val(ask0(o,N_strata));if(K(f)==K(pf)&&f.i==pf.i&&(s==1||s==2))see(o,s);}
+ /* children the game leaves out of its list and we do not know yet, as when the mod is added to a running town */
+ {RV f=ask0(pf,N_all);if(isobj(f)){RV l=ask0(f,N_to_array);int k=(int)val(ask0(f,N_count));for(int i=0;i<k;i++){RV o=item(l,i);if(K(o)!=6||per(id_of(o))||!(val(ask0(o,N_alive))>0.5)||val(ask0(o,N_age))>=18)continue;int s=(int)val(ask0(o,N_strata));if(s==1)see(o,s);}}}
  for(int i=0;i<nP;i++)P[i].seen=g_found[i];
  if(was>0&&g_back*2>was)f_boost=g_h+4; /* the army is back, not lost */
  return 1;
@@ -290,8 +307,21 @@ static u32 g_calls[12]; /* test build only: how often each hook runs */
 #else
 #define COUNT(i) (void)0
 #endif
+#include "kin.h"
 #include "town.h"
 #include "life.h"
+#include "love.h"
+#include "anim.h"
+#include "play.h"
+#ifdef SCENE_UNIT_TEST
+/* The test includes observe.h after defining its GameMaker mocks. */
+static int sceneDay;
+static void scene_forget(void);
+static void scene_tick(int interrupt);
+static void scene_sample(void);
+#else
+#include "scene/observe.h"
+#endif
 
 /* ---------- births ---------- */
 static int bear(int mi,int h){ /* returns the number of children born */
@@ -302,23 +332,29 @@ static int bear(int mi,int h){ /* returns the number of children born */
   ask1(k,N_set_strata,numb(1));RV t=ask0(k,N_traits);ask1(t,N_detach,text("dummy_bastard"));ask1(t,N_attach,text(T[o].id));
   RV md=mood_type(H[g-1].id);if(isobj(md))ask1(ask0(k,N_minds),N_attach_mind,md);
   if(o==TWO_PEOPLES&&isobj(fs)){RV cu=ask0(rnd()<.5?ms:fs,N_culture);if(isobj(cu))ask1(k,N_set_culture,cu);}
-  Per*q=add_per(id_of(k));if(q){q->mo=mid;q->fa=fid;q->gen=(u8)g;q->seen=1;}
-  if(g_child==2){ask1(k,N_set_age,numb(18));if(q){q->kid=1;q->age=18;Per*f=per(q->fa);if(m->war)q->cm=m->cmb?m->cmb:1;if(f&&f->war)q->cf=f->cmb?f->cmb:1;}}
+  Per*q=add_per(id_of(k));if(q){q->mo=mid;q->fa=fid;q->gen=(u8)g;q->seen=1;if(f&&!f->seen&&died(f))q->kid=LOST;}
+  if(g_child==2){ask1(k,N_set_age,numb(18));if(q){q->kid|=KID;q->age=18;Per*f=per(q->fa);if(m->war)q->cm=m->cmb?m->cmb:1;if(f&&f->war)q->cf=f->cmb?f->cmb:1;}}
   c++;}
- if(c){m->md+=4;Per*b=per(m->sp);if(b)b->md+=4;if(mother_dies(m)){logs("a mother died in childbirth");die(ms);}}
+ if(c){m->md+=4;Per*b=per(m->sp);if(b)b->md+=4;rejoice(m,f);if(mother_dies(m)){logs("a mother died in childbirth");die(ms);}}
  delivered(m,h);return c;
 }
 /* no message of our own: the game itself announces "A child is born: <name>" */
 
 /* ---------- time ---------- */
+static int famine_now(void){return g_hungry*5>=g_n[1];}
 static void pass(int h){
- g_h=h;estates(1);if(!read_people())return;texts();tidy(h);read_homes();half_pass(h);int married=g_marry,born=0;
- if(!(h&1)){int famine=g_hungry*5>=g_n[1];day_pass(h,famine);
+ g_h=h;estates(1);if(!read_people())return;texts();count_from(h>>1);tidy(h);g_bdead+=g_died;read_homes();half_pass(h);int married=g_marry,born=0;g_bwed+=married;
+ if(!(h&1)){int famine=famine_now();day_pass(h,famine);
   if(!famine){static int L[256];int cap=(g_n[1]+g_n[2])/20;if(cap<2)cap=2;if(cap>256)cap=256;int n=due_list(h,cap,L);for(int i=0;i<n;i++)born+=bear(L[i],h);}
   if(born){estates(1);read_people();read_homes();}
-  life_day(h,famine);skills();int dead=bury();moods();grow(1);g_bday=h>>1;g_bn=born;
+  life_day(h,famine);skills();int dead=bury();moods();grow(1);g_bn+=born;g_bdiv+=g_div;
   int cp=0;for(int i=0;i<nP;i++)cp+=P[i].seen&&P[i].sp;
-  char s[300]="day ";cati(s,h>>1);cat(s,": peasants ");cati(s,g_n[1]);cat(s,", warriors ");cati(s,g_n[2]);cat(s,", veterans ");cati(s,veterans());cat(s,", couples ");cati(s,cp/2);cat(s,", new courting ");cati(s,g_court);cat(s,", broken up ");cati(s,g_part);cat(s,", conceived ");cati(s,g_conc);cat(s,", expected ");cati(s,expected());cat(s,", born ");cati(s,born);cat(s,", died of old age ");cati(s,dead);cat(s,", divorced ");cati(s,g_div);cat(s,", affairs ");cati(s,g_aff);if(famine)cat(s,", famine");logs(s);}
+  char s[400]="day ";cati(s,h>>1);cat(s,": peasants ");cati(s,g_n[1]);cat(s,", warriors ");cati(s,g_n[2]);cat(s,", veterans ");cati(s,veterans());cat(s,", couples ");cati(s,cp/2);cat(s,", new courting ");cati(s,g_court);cat(s,", broken up ");cati(s,g_part);cat(s,", talks ");cati(s,g_said);cat(s,", embraces ");cati(s,g_hugs);cat(s," (not: ");cati(s,g_nohug);cat(s,")");g_said=g_hugs=g_nohug=0;cat(s,", conceived ");cati(s,g_conc);
+#ifdef PROBE
+  cat(s," (of ");cati(s,g_try);cat(s,", chances add up to ");cati(s,(i64)(g_sum*100));cat(s,"%)");
+#endif
+  g_conc=g_try=0;g_sum=0;
+  cat(s,", expected ");cati(s,expected());cat(s,", born ");cati(s,born);cat(s,", died of old age ");cati(s,dead);cat(s,", divorced ");cati(s,g_div);cat(s,", affairs ");cati(s,g_aff);if(famine)cat(s,", famine");logs(s);}
  estates(1);if(!read_people())return;read_homes();homes_pass(!(h&1));
  if(married){char s[60]="marriages: ";cati(s,married);logs(s);}
 }
@@ -341,8 +377,9 @@ static RV* h_step(void*self,void*other,RV*r,int n,RV**a){
   ((Script)((u8*)g_hub->row[0].text+d))(self,other,&(RV)UNDEF,0,0);}}}
  if(g_ready&&DeleteFileA("family_mod.ok"))cb_save(g_win,other,&(RV)UNDEF,0,0);if(g_ready&&DeleteFileA("family_mod.no"))cb_cancel(g_win,other,&(RV)UNDEF,0,0);
  if(g_ready&&DeleteFileA("family_mod.flip0"))press(0,other);if(g_ready&&DeleteFileA("family_mod.flip2"))press(1,other);
- if(g_ready&&DeleteFileA("family_mod.save")){ROW[4].begin();ROW[4].step(1);logs(ROW[4].text());ROW[4].save();}
- {static u32 t0,k;k++;u32 t=GetTickCount();if(t-t0>10000){char s[300]="speed: steps in 10 s ";cati(s,k);cat(s,", game minute ");cati(s,g_min);cat(s,", calls");for(int i=0;i<9;i++){cat(s," ");cati(s,g_calls[i]);g_calls[i]=0;}logs(s);t0=t;k=0;
+ if(g_ready&&DeleteFileA("family_mod.pass")){S_=self;O_=other;if(read_people()){read_homes();homes_pass(0);own_lines();logs("test: pass done");}}
+ if(g_ready&&DeleteFileA("family_mod.save")){ROW[5].begin();ROW[5].step(1);logs(ROW[5].text());ROW[5].save();}
+ {static u32 t0,k;k++;u32 t=GetTickCount();if(t-t0>10000){char s[300]="speed: steps in 10 s ";cati(s,k);cat(s,", game minute ");cati(s,g_min);cat(s,", calls");for(int i=0;i<10;i++){cat(s," ");cati(s,g_calls[i]);g_calls[i]=0;}logs(s);t0=t;k=0;
   S_=self;O_=other;static int orphaned;void*tf=g_ready&&!orphaned?CreateFileA("family_mod.orphan",0x80000000u,3,NULL,3,0x80,NULL):(void*)-1;if(tf!=(void*)-1){CloseHandle(tf); /* test only: both parents of two families die */
    for(int i=0;i<nP&&orphaned<2;i++){Per*q=&P[i];if(!q->seen||q->age>=18||!(here(q->mo)||here(q->fa)))continue;orphaned++;char z[300]="test: parents die of ";cat(z,str(ask0(soul(q->id),N_name)));logs(z);if(here(q->mo))die(soul(q->mo));if(here(q->fa))die(soul(q->fa));}}
 if(g_ready)for(int i=0;i<nP;i++){Per*q=&P[i],*c;if(!q->seen||q->age>=18||here(q->mo)||here(q->fa)||!(c=carer(q)))continue; /* orphans: who raises them, and how far they are from that home */
@@ -354,17 +391,26 @@ if(++tick%6)return x;S_=self;O_=other;
 
  RV me=STRUCT(self);int day=(int)val(get(me,N_day)),hour=(int)val(get(me,N_hour));if(hour<8)hour+=24; /* the game's day begins at 8:00: the night still belongs to the day before */
  g_day=day;g_min=hour*60+(int)val(get(me,N_minute));
- if(!g_v){if(!off){off=1;own_lines();}return x;}
+ if(!g_ready){scene_forget();sceneDay=-1;}
+ else if(!g_v)scene_tick(1);
+ if(!g_v){if(!off){off=1;end_greetings();end_play();own_lines();}return x;}
  if(off){off=0;if(g_ready)own_lines();}
+#ifdef PROBE
+ if(g_ready){if(!o_bub)o_bub=hook(0x504f600,h_bub,7);watch_evening();test_hugs();test_weddings();test_family();}
+#endif
  int h=day*2+(hour>=20);
  if(!g_ready){RV w=OBJ(22),pf=get(get(w,N_factions),N_player);if(!isobj(pf)||val(ask0(ask1(pf,N_by_strata,numb(1)),N_count))<1)return x;
-  add_types();load_families(h);g_ready=1;g_moods_new=1;memset(g_paid,0,sizeof g_paid);estates(1);if(read_people()){read_homes(); /* while loading, the game deals out the beds anew: bring couples together again at once */
-   g_moves=0;settle();retire();remember(0);if(g_moves){char s[60]="after loading: moved ";cati(s,g_moves);logs(s);}grow(0);}own_lines();return x;}
+  add_types();load_families(h);g_night=night_of;nNt=0;g_ntday=-1;nWd=nJoy=0;forget_play();g_conc=g_try=0;g_sum=0;g_ready=1;g_moods_new=1;memset(g_paid,0,sizeof g_paid);estates(1);if(read_people()){read_homes(); /* while loading, the game deals out the beds anew: bring couples together again at once */
+   g_moves=0;settle();retire();orphans();kinfolk();remember(0);if(g_moves){char s[60]="after loading: moved ";cati(s,g_moves);logs(s);}grow(0);}own_lines();return x;}
  estates(0);static int shown;if(h>g_h){pass(h);own_lines();}else if(shown!=g_day)own_lines();
+ night();weddings();feelings();children();
+ scene_sample();
  shown=g_day;
  return x;
 }
-static RV* h_save(void*self,void*other,RV*r,int n,RV**a){if(g_ready){S_=self;O_=other;snapshot();}return o_save(self,other,r,n,a);}
+static RV* h_save(void*self,void*other,RV*r,int n,RV**a){if(g_ready){S_=self;O_=other;
+ scene_tick(1);
+ snapshot();}return o_save(self,other,r,n,a);}
 static RV* h_load(void*self,void*other,RV*r,int n,RV**a){S_=self;O_=other;add_types();g_ready=nF=0;RV*x=o_load(self,other,r,n,a);g_ready=0;return x;} /* also when switched off, so saved traits stay */
 static int mod_start(void*self){
  static const u8 a[]={0x48,0x89,0x5c,0x24,0x10,0x55},b[]={0x48,0x8b,0xc4,0x48,0x89,0x58,8},c[]={0x48,0x89,0x5c,0x24,8,0x44};
@@ -372,7 +418,7 @@ static int mod_start(void*self){
   {0x15ac130,7,"\x48\x8b\xc4\x48\x89\x58\x08",h_enough,&o_enough},{0x2137050,7,"\x48\x8b\xc4\x48\x89\x58\x10",h_move,&o_move},{0x212bb50,5,"\x48\x89\x5c\x24\x08",h_choose,&o_choose},
   {0x1642890,7,"\x48\x8b\xc4\x48\x89\x58\x08",h_hours,&o_hours},{0x3ce21a0,7,"\x48\x8b\xc4\x48\x89\x58\x10",h_patrol,&o_patrol},{0x5b36620,5,"\x48\x89\x5c\x24\x08",h_parents,&o_parents},{0x5b34870,7,"\x48\x8b\xc4\x48\x89\x58\x08",h_kind,&o_kind},{0x5b37ac0,5,"\x48\x89\x5c\x24\x08",h_place,&o_place},{0x3ce0570,7,"\x48\x8b\xc4\x48\x89\x58\x08",h_fit,&o_fit},{0x1c078a0,7,"\x48\x8b\xc4\x48\x89\x58\x10",h_scale,&o_scale},{0x489ede0,5,"\x48\x89\x5c\x24\x20",h_ill,&o_ill},
   {0x59205d0,7,"\x48\x8b\xc4\x48\x89\x58\x08",h_tower,&o_tower},{0x1298e10,7,"\x48\x8b\xc4\x48\x89\x58\x08",h_guard1,&o_guard1},{0x1299190,7,"\x48\x8b\xc4\x48\x89\x58\x08",h_guard2,&o_guard2},
-  {0x4892530,5,"\x48\x89\x5c\x24\x08",h_train,&o_train},{0x4d75a30,5,"\x48\x89\x5c\x24\x08",h_army,&o_army},{0x1de37c0,5,"\x48\x89\x5c\x24\x08",h_exp,&o_exp},{0x547b110,7,"\x48\x8b\xc4\x48\x89\x58\x08",h_traits,&o_traits},{0x31769d0,5,"\x48\x89\x5c\x24\x08",h_actions,&o_actions},{0x2005410,7,"\x48\x8b\xc4\x48\x89\x58\x08",h_news,&o_news}};
+  {0x4892530,5,"\x48\x89\x5c\x24\x08",h_train,&o_train},{0x4d75a30,5,"\x48\x89\x5c\x24\x08",h_army,&o_army},{0x1de37c0,5,"\x48\x89\x5c\x24\x08",h_exp,&o_exp},{0x547b110,7,"\x48\x8b\xc4\x48\x89\x58\x08",h_traits,&o_traits},{0x31769d0,5,"\x48\x89\x5c\x24\x08",h_actions,&o_actions},{0x2005410,7,"\x48\x8b\xc4\x48\x89\x58\x08",h_news,&o_news},{0x1ca28b0,7,"\x48\x8b\xc4\x48\x89\x58\x08",h_speed,&o_speed}};
  enum{NHK=sizeof HK/sizeof*HK};
  if(!same(0x5badec0,a,6)||!same(0x2406ef0,b,7)||!same(0x240b0d0,c,6))return 0;for(int i=0;i<NHK;i++)if(!same(HK[i].at,(const u8*)HK[i].b,HK[i].n))return 0;
  u32 n=GetEnvironmentVariableA("LOCALAPPDATA",g_dir,400);if(!n||n>=400){logs("ERROR: no LOCALAPPDATA");return 0;}cat(g_dir,"\\Strategy\\family_mod\\");CreateDirectoryA(g_dir,NULL);
@@ -382,7 +428,7 @@ static int mod_start(void*self){
 #ifdef PROBE
  own_pointer();
 #endif
- for(int i=0;i<NHK;i++)*(void**)HK[i].from=hook(HK[i].at,HK[i].to,HK[i].n);g_roof=roof;g_leave=part;
+ for(int i=0;i<NHK;i++)*(void**)HK[i].from=hook(HK[i].at,HK[i].to,HK[i].n);g_roof=roof;g_leave=part;g_wedded=newlyweds;g_dead=died;
  o_step=hook(0x5badec0,h_step,5);o_save=hook(0x2406ef0,h_save,7);o_load=hook(0x240b0d0,h_load,5);
  int first=!g_hub->count;for(u32 i=0;i<sizeof ROW/sizeof*ROW;i++)add_row(&ROW[i],i?2:1,HINTS[i]);logs(first?"loaded first":"loaded after another mod");
 #ifdef PROBE /* test build: also loads the test tool */

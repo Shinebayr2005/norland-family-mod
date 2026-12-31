@@ -1,0 +1,29 @@
+#define SC_is_kid 0x841c6c8
+#define SC_c_render 0x844ba68
+#define SC_c_animations 0x84a44f8
+#define SC___actions_animator 0x84697b8
+#define SC___animation_current 0x8426eb8
+#define SC___sleeping_in_bed 0x83faa88
+#define SC___is_censor_enable 0x83fc008
+#define SC___animation_sex 0x8447318
+#define SC_get_graph_node 0x84c56d8
+#define SC_get_actions_animator 0x84ac2f8
+#define SC___animation_empty 0x8411f68
+#define SC___animation_next 0x8429228
+#define SC___is_need_to_reset_animation 0x84265b8
+#define SC_start_animation 0x84a32e8
+#define SC_stop_animation 0x84b4218
+#define SC_set_censorship_state 0x8444868
+
+/* Residence reservation lookup used by the actor save path. */
+#define SC_get_taken_node_by_actor 0x86a74a0
+#define SC_id 0x86a5940
+#define SC_set_sleep 0x849d598
+#define SC_reset_sleep 0x8443ea8
+#define SC_set_naked 0x8442a88
+#define SC___is_naked 0x83fd488
+#define SC_get_attached_type_by_name 0x851dbe8
+#define SC_bed_floor 0x842d4d8
+#define SC_relative_pos 0x842d8a8
+#define SC_sleep_direction 0x842ea98
+#define SC_additional_z 0x842ff98

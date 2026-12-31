@@ -6,8 +6,8 @@ from multiprocessing import Pool
 class Per(C.Structure):
     _fields_=[('fr',C.c_uint64*4)]+[(n,C.c_uint64) for n in('id','mo','fa','sp','ct','pf','fo')]+[(n,C.c_int) for n in('ce','cool','due','last','pat','age')]+[('cul',C.c_uint32),('mood',C.c_float),('wx',C.c_int),('wy',C.c_int),('lv',C.c_float),('md',C.c_float),('hx',C.c_int),('hy',C.c_int),('fc',C.c_uint8*4)]+[(n,C.c_uint8) for n in('kid','ab','cmb','cm','cf','cb','aff','ndis','pdv','mm')]+[(n,C.c_uint8) for n in('male','war','camp','seen','wid','nb','gen','homeless','own','cut')]
 def town(a):
-    seed,years=a;L=C.CDLL(os.path.join(os.path.dirname(os.path.abspath(__file__)),'../../dist/family_test.dll'));L.people.restype=C.POINTER(Per);L.count.restype=L.boost.restype=C.POINTER(C.c_int);L.t_mood.restype=C.c_double;L.t_set.argtypes=[C.c_double]*3;L.t_set(*map(float,os.environ.get('SET','1 1 1').split()));L.reset.argtypes=L.add.argtypes=[C.c_uint64]
-    r=random.Random(seed);P=L.people();N=L.count();L.reset(seed+1);S=Counter();V=Counter();A={};par={};ex=set();nid=[0]
+    seed,years=a;L=C.CDLL(os.path.join(os.path.dirname(os.path.abspath(__file__)),'../../dist/family_test.dll'));L.people.restype=C.POINTER(Per);L.count.restype=L.boost.restype=C.POINTER(C.c_int);L.t_mood.restype=L.t_wound.restype=L.t_ease.restype=C.c_double;L.t_set.argtypes=[C.c_double]*4;L.t_set(*map(float,os.environ.get('SET','1 1 1 1').split()));L.reset.argtypes=L.add.argtypes=[C.c_uint64]
+    r=random.Random(seed);P=L.people();N=L.count();L.reset(seed+1);S=Counter();V=Counter();A={};par={};ex=set();nid=[0];told=set();lostp=Counter();kinr=set();wed1=set()
     def new(age,cul,mo=0,fa=0,gen=0):
         nid[0]+=1;i=nid[0];A[i]=dict(age=age,cul=cul,male=r.random()<.5,war=age>=18 and r.random()<.15,camp=False,w=(r.random()*9000,r.random()*9000),cmb=r.randint(2,9),home=A[mo]['home'] if mo in A else (r.random()*9000,r.random()*9000));par[i]=(mo,fa)
         k=P[L.add(i)];k.mo=mo;k.fa=fa;k.gen=gen;return i
@@ -17,8 +17,8 @@ def town(a):
         return s
     def sync():
         for i in range(N[0]):
-            p=P[i];d=A.get(p.id);p.seen=d is not None;p.homeless=(p.id*7+N[0]//5)%9==0
-            if d:p.age=int(d['age']);p.cul=d['cul'];p.male=d['male'];p.war=d['war'];p.camp=d['camp'];p.mood=50;p.cmb=d['cmb'];p.hx,p.hy=map(int,d['home']);p.wx,p.wy=(int(d['w'][0]),int(d['w'][1])) if d['age']>=18 else(-1,0)
+            p=P[i];d=A.get(p.id);p.seen=d is not None
+            if d:p.homeless=(p.id*7+N[0]//5)%9==0;p.age=int(d['age']);p.cul=d['cul'];p.male=d['male'];p.war=d['war'];p.camp=d['camp'];p.mood=50;p.cmb=d['cmb'];p.hx,p.hy=map(int,d['home']);p.wx,p.wy=(int(d['w'][0]),int(d['w'][1])) if d['age']>=18 else(-1,0)
     for _ in range(100):new(r.uniform(18,55),r.choice((1,1,1,2,3)))
     fam=war=-9;out=(C.c_int*256)();last={}
     for t in range(1,years*2):
@@ -34,7 +34,25 @@ def town(a):
             for d in A.values():d['camp']=False
         if len(A)<90 and r.random()<.5:new(r.uniform(18,40),r.choice((1,1,1,2,3)))
         for h in(2*t,2*t+1):
-            sync();before={P[i].id:(P[i].sp,P[i].wid) for i in range(N[0])};L.t_tidy(h);S['marry']+=L.t_half(h)
+            sync();before={P[i].id:(P[i].sp,P[i].wid) for i in range(N[0])};lost=[P[i].id for i in range(N[0]) if not P[i].seen and P[i].id not in told];told.update(lost)
+            md={P[i].id:(P[i].md,P[i].sp,P[i].lv,P[i].fo) for i in range(N[0]) if P[i].seen};ez={P[i].id:L.t_ease(i) for i in range(N[0]) if P[i].id in lost};fos={P[i].id:P[i].fo for i in range(N[0]) if P[i].age<18}
+            for i in A:
+                if A[i]['age']<18:lostp[i]=min(2,lostp[i]+sum(z in par[i] for z in lost))
+            L.t_tidy(h)
+            for i in range(N[0]): # each death is mourned once, by the right people
+                q=P[i]
+                if not q.seen:continue
+                m,sp,lv,fo=md[q.id];w=0;j=q.id;gp=lambda x:{y for z in par[x] if z for y in par[z] if y}
+                for z in lost:w+=ez[z]*(8+8*lv if z==sp else 8 if j in par[z] else 6 if z in par[j] or z==fo or j==fos.get(z) else 4 if set(par[j])&set(par[z])-{0} else 3 if z in gp(j) or j in gp(z) else 0)
+                S['mourners']+=w>0
+                if abs(m-w-q.md)>1e-3:V['grief']+=1
+                if L.t_lost(i)!=lostp[q.id]:V['parents lost']+=1
+                S['fostered mourn']+=any(z==fo for z in lost);x=L.t_wound(i);S['wounded']+=x>0
+                if x and not(18<=q.age<30 and lostp[q.id] and x in(lostp[q.id]*k for k in(1,.5,.25))):V['wound']+=1
+                if x and any(q.id in par[c] for c in A):V['wound of a parent']+=1
+                if 18<=q.age<30 and par[q.id][0]:
+                    k=min(2,lostp[q.id]);S['young%d'%k]+=1;S['youngwed%d'%k]+=bool(q.sp)
+            S['marry']+=L.t_half(h)
             I={P[i].id:P[i] for i in range(N[0])}
             for i,p in I.items():
                 if not p.seen:continue
@@ -52,13 +70,15 @@ def town(a):
                         if min(p.age,I[b].age)<18:V['under 18 married']+=1
                         if p.male==I[b].male:V['same sex']+=1
                         S['age_sum']+=p.age
+                        if par[i][0] and i not in wed1:wed1.add(i);S['first%d'%lostp[i]]+=1;S['firstage%d'%lostp[i]]+=p.age
             for p in I.values():
                 if p.seen and p.sp:ex.add(frozenset((p.id,p.sp)))
             if not h&1:
-                pre={i:p.due for i,p in I.items()};L.t_day(h,t<=fam,out);S['court']+=out[0];S['part']+=out[1];S['conc']+=out[2]
+                pre={i:p.due for i,p in I.items()};(L.t_night(h,t<=fam) if seed%2 else None);L.t_day(h,t<=fam,out);S['court']+=out[0];S['part']+=out[1];S['conc']+=out[2]
                 if t<=fam and out[2]:V['conceived in famine']+=1
                 for p in I.values():
                     if p.due and not pre[p.id]:
+                        if seed%2 and (p.id*31+p.sp*17+h)%3==1:V['conceived in a night apart']+=1
                         if p.camp or p.age>=45 or not p.sp or p.male:V['wrong conception']+=1
             if not h&1:
                 pre={p.id:(p.sp,p.kid) for p in I.values() if p.seen};L.t_life(h,t<=fam,out);S['div']+=out[0];S['aff']+=out[1]
@@ -115,4 +135,4 @@ if __name__=='__main__':
         for s,v,q in p.imap_unordered(town,[(i,y) for i in range(f,f+n)]):mr=max(mr,s['rec']);S+=s;V+=v
     Y=n*y;print('violations:',dict(V) or 0);print('per town-year: married %.1f births %.1f deaths %.1f courting %.1f broken up %.1f'%tuple(S[k]/Y for k in('marry','born','died','court','part')))
     print('people avg %.0f, at the end %.0f; married adults %.0f%%; mixed %.1f%%; gap>10 %.1f%%; mean age at marriage %.1f'%(S['pop']/(2*Y),S['end']/n,100*S['wed']/S['ad'],100*S['mixed']/max(1,S['new']),100*S['gap>10']/max(1,S['new']),S['age_sum']/max(1,S['new'])))
-    print('orphans whose carer has no home',S['orphans no home']);print('per 1000 couple-years: divorces %.2f affairs %.2f; mothers dead per 1000 births %.1f; old deaths %.2f a year; friendships %d; mood -%d..%d'%(1000*S['div']/(S['wed']/4),1000*S['aff']/(S['wed']/4),1000*S['mother died']/max(1,S['born']),S['old']/Y,S['friends'],S['mlow'],S['mhigh']));print('heirs 0/1/2/3+',[S['heirs%d'%i] for i in range(4)],'orphan days',S['orphans'],'with kin',S['orphans with kin']);print('origins',[S['o%d'%i] for i in range(3)],'generations',[S['g%d'%i] for i in(1,2,3)],'most records',mr)
+    print('orphans whose carer has no home',S['orphans no home']);print('per 1000 couple-years: divorces %.2f affairs %.2f; mothers dead per 1000 births %.1f; old deaths %.2f a year; friendships %d; mood -%d..%d'%(1000*S['div']/max(1,S['wed']/4),1000*S['aff']/max(1,S['wed']/4),1000*S['mother died']/max(1,S['born']),S['old']/Y,S['friends'],S['mlow'],S['mhigh']));print('heirs 0/1/2/3+',[S['heirs%d'%i] for i in range(4)],'orphan days',S['orphans'],'with kin',S['orphans with kin']);print('days of mourners',S['mourners'],'for a foster parent',S['fostered mourn']);print('lost 0/1/2 parents: first marriage at',['%.1f (%d)'%(S['firstage%d'%i]/max(1,S['first%d'%i]),S['first%d'%i]) for i in range(3)],'married of 18-29: ',['%.0f%%'%(100*S['youngwed%d'%i]/max(1,S['young%d'%i])) for i in range(3)]);print('origins',[S['o%d'%i] for i in range(3)],'generations',[S['g%d'%i] for i in(1,2,3)],'most records',mr)

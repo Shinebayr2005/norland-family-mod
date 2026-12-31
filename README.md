@@ -18,6 +18,11 @@ The mod is an `avrt.dll` placed next to `Norland.exe`. It passes the normal Wind
 | --------------------- | ----------------------------------------------------- |
 | `src/family.h`        | The rules: courting, marriage, birth, ageing, divorce |
 | `src/town.h`          | Homes, work places, working hours and patrols         |
+| `src/love.h`          | A couple's night at home: talk, embrace, sleep        |
+| `src/anim.h`          | Newlyweds and guests greet, joy at a birth, mourning  |
+| `src/play.h`          | Children play tag and visit parents at work           |
+| `src/scene/`          | Censored bedtime scene of married adults              |
+| `src/kin.h`           | The hint of the Family icon                           |
 | `src/life.h`          | Growing up, dying, skills and moods                   |
 | `src/mod.c`           | The game calls, settings, time, saving and hooks      |
 | `src/common.h`        | Shared code: the Mod button and the window            |

@@ -25,7 +25,7 @@ static const struct{const char*id,*key;int v;}FM[]={{"fam_m1","mind.fam_m1",-20}
  {"fam_m7","mind.fam_m7",2},{"fam_m8","mind.fam_m8",4},{"fam_m9","mind.fam_m9",6},{"fam_m10","mind.fam_m10",8},{"fam_m11","mind.fam_m11",10}};
 #define NFM 11
 static void mood_texts(RV m){for(int i=0;i<NFM;i++)entry(m,FM[i].key,FM[i].v<0?"Family Sorrow":"Family Happiness");
- entry(m,"hint_mind_fam_sorrow","Grief or worry about a spouse: a death, a parting, betrayal or a long campaign.");entry(m,"hint_mind_fam_joy","A close marriage, a wedding, a child, or a spouse back from war.");}
+ entry(m,"hint_mind_fam_sorrow","A death in the family, a parent lost in childhood, or a spouse who is lost, unfaithful or away on a long campaign.");entry(m,"hint_mind_fam_joy","A close marriage, a wedding, a child, or a spouse back from war.");}
 static void mood_types(void){for(int i=0;i<NFM;i++){if(!has_trait_type(FM[i].id))trait_type(FM[i].id,FM[i].key);
   if(!isobj(mood_type(FM[i].id))){RV a=text(FM[i].id),b=numb(FM[i].v),c=text(FM[i].key),d=text(FM[i].v<0?"hint_mind_fam_sorrow":"hint_mind_fam_joy");RV*v[4]={&a,&b,&c,&d};script(0x26356c0,S_,4,v);}}}
 static int g_moods_new; /* after loading: take away every family mood that does not belong */
