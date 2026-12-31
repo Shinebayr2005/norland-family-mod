@@ -2,7 +2,7 @@
 
 Unofficial mod for [Norland](https://store.steampowered.com/app/1857090/). Peasants and warriors court, marry, have children, grow old and die. Children walk around town, sleep at their parents' and start work at 18.
 
-![The Mod window in the main menu](images/mod-window.jpg)
+![The Mod window](images/mod-window.jpg)
 
 The picture shows it together with the [Population Mod](https://github.com/Shinebayr2005/norland-population-mod). Each works without the other.
 
