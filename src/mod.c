@@ -420,7 +420,7 @@ static int mod_start(void*self){
   {0x59205d0,7,"\x48\x8b\xc4\x48\x89\x58\x08",h_tower,&o_tower},{0x1298e10,7,"\x48\x8b\xc4\x48\x89\x58\x08",h_guard1,&o_guard1},{0x1299190,7,"\x48\x8b\xc4\x48\x89\x58\x08",h_guard2,&o_guard2},
   {0x4892530,5,"\x48\x89\x5c\x24\x08",h_train,&o_train},{0x4d75a30,5,"\x48\x89\x5c\x24\x08",h_army,&o_army},{0x1de37c0,5,"\x48\x89\x5c\x24\x08",h_exp,&o_exp},{0x547b110,7,"\x48\x8b\xc4\x48\x89\x58\x08",h_traits,&o_traits},{0x31769d0,5,"\x48\x89\x5c\x24\x08",h_actions,&o_actions},{0x2005410,7,"\x48\x8b\xc4\x48\x89\x58\x08",h_news,&o_news},{0x1ca28b0,7,"\x48\x8b\xc4\x48\x89\x58\x08",h_speed,&o_speed}};
  enum{NHK=sizeof HK/sizeof*HK};
- if(!same(0x5badec0,a,6)||!same(0x2406ef0,b,7)||!same(0x240b0d0,c,6))return 0;for(int i=0;i<NHK;i++)if(!same(HK[i].at,(const u8*)HK[i].b,HK[i].n))return 0;
+ if(!same(0x5badec0,a,6)||!same(0x2406ef0,b,7)||!same(0x240b0d0,c,6)||!name_call())return 0;for(int i=0;i<NHK;i++)if(!same(HK[i].at,(const u8*)HK[i].b,HK[i].n))return 0;
  u32 n=GetEnvironmentVariableA("LOCALAPPDATA",g_dir,400);if(!n||n>=400){logs("ERROR: no LOCALAPPDATA");return 0;}cat(g_dir,"\\Strategy\\family_mod\\");CreateDirectoryA(g_dir,NULL);
  u64 t;GetSystemTimeAsFileTime(&t);f_seed=(t^(u64)GetTickCount()<<32)*0x9e3779b97f4a7c15ull|1;
 #define READ(n,key,label,num,def,...) {u32 v=(u32)GetPrivateProfileIntA("mod",key,def,g_ini);g_##n=v<num?(int)v:def;}
@@ -429,7 +429,7 @@ static int mod_start(void*self){
  own_pointer();
 #endif
  for(int i=0;i<NHK;i++)*(void**)HK[i].from=hook(HK[i].at,HK[i].to,HK[i].n);g_roof=roof;g_leave=part;g_wedded=newlyweds;g_dead=died;
- o_step=hook(0x5badec0,h_step,5);o_save=hook(0x2406ef0,h_save,7);o_load=hook(0x240b0d0,h_load,5);
+ hook_names();o_step=hook(0x5badec0,h_step,5);o_save=hook(0x2406ef0,h_save,7);o_load=hook(0x240b0d0,h_load,5);
  int first=!g_hub->count;for(u32 i=0;i<sizeof ROW/sizeof*ROW;i++)add_row(&ROW[i],i?2:1,HINTS[i]);logs(first?"loaded first":"loaded after another mod");
 #ifdef PROBE /* test build: also loads the test tool */
  LoadLibraryA("family_probe.dll");

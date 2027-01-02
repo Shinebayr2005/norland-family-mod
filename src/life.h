@@ -44,6 +44,22 @@ static RV* h_scale(void*self,void*other,RV*r,int n,RV**a){
  RV*x=o_scale(self,other,r,n,a);if(!g_v||!g_ready)return x;S_=self;O_=other;RV me=STRUCT(self),s=ask0(get(me,0x8404778),N_basic);if(!isobj(s))return x;Fam*f=fam(s.i);if(!f||!f->kid)return x;Per*q=per(id_of(s));if(!q||q->age>=18)return x;
  static const double G[][2]={{3,.50},{5,.55},{9,.70},{13,.83},{16,.94},{18,1}},HD[][2]={{3,.70},{5,.76},{9,.84},{13,.90},{16,.96},{18,1}};
  RV u=numb(ADULT*interp(q->age,G,6)),v=numb(ADULT*interp(q->age,HD,6));setvar(&me,N_scale,&u);setvar(&me,N_scale_head,&v);return x;}
+/* ---------- names on the map: the game writes a name under lords and their children. A lord's child by a peasant or warrior goes without until 18.
+   The game lists only lords as parents, so such a child has one. Some lords' children at the start of a game have one too: they are older than any child born since.
+   No function decides this alone, so one call is redirected: where the game asks whether a character is visible before it places the name. */
+#define NAME_AT 0x5a1af49
+#define F_VAR 0x5cb40e0
+#define N_char_soul 0x841ab28
+#define N_mother 0x8642f60
+#define N_father 0x8691ea0
+static int h_named(void*who,u32 slot,u32 at,RV*out){
+ int x=((int(*)(void*,u32,u32,RV*))AT(F_VAR))(who,slot,at,out);if(!g_v||!g_ready||!(val(*out)>0.5))return x;
+ S_=O_=who;RV me=STRUCT(who),s=ask0(me,N_basic);if(!isobj(s))return x;double age=val(ask0(s,N_age));if(age>=18||age>5+g_day/2)return x;
+ RV c=ask0(me,N_char_soul);if(isobj(c)&&isobj(ask0(c,N_mother))!=isobj(ask0(c,N_father))){RV no=NUM(0);*out=no;}
+ return x;}
+static int name_call(void){return B[NAME_AT]==0xe8&&*(int*)(B+NAME_AT+1)==F_VAR-(NAME_AT+5);}
+static void hook_names(void){u8*t=B+NAME_AT,*st=g_page+g_used;g_used+=64;u32 old;put_jmp(st,h_named);
+ VirtualProtect(t,5,0x40,&old);*(int*)(t+1)=(int)(st-(t+5));VirtualProtect(t,5,old,&old);FlushInstructionCache(GetCurrentProcess(),t,5);}
 static void resize(int i){RV ac=ask0(g_soul[i],N_actor);if(isobj(ac)){RV c=get(ac,N_render);if(isobj(c)){ask0(c,N_rescale);ask0(c,N_show_scale);}}}
 static void grow(int years){for(int i=0;i<nP;i++)if(P[i].seen&&P[i].age<20&&isobj(g_soul[i])){ /* up to 19: whoever has just come of age gets the adult size */
   if(years&&g_child==1&&P[i].age<17&&(g_h>>1)%2==0)ask1(g_soul[i],N_set_age,numb(++P[i].age)); /* fast childhood: every year counts twice */

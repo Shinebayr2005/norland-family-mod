@@ -1,4 +1,4 @@
-FAMILY MOD 1.0 for Norland   (unofficial, singleplayer)
+FAMILY MOD 1.2 for Norland   (unofficial, singleplayer)
 Game version: 0.6157.10308.0 only
 
 Peasants and warriors court, marry, have children, grow old and die.
@@ -49,6 +49,8 @@ WHAT IT DOES
 - Warriors who are parents, and women who are with child, are spared from
   patrol when others can go. They still go to war.
 - Children of warriors start with combat skill 1 to 4.
+- A lord's child by a peasant or warrior has no name under it on the map until
+  18. Children of two lords keep theirs.
 - Children born in the town get a trait (such as Townborn) and a homeland mood.
 - Peasants can die of old age from 60. They work until then.
 - Warriors of 60 become veterans: they stay warriors with the same pay and
@@ -155,6 +157,8 @@ VORTEX-ООР СУУЛГАХ
   өнөөдрийн хурим, төрөлт, нас баралт, салалтын тоо харагдана. Тэндхийн "Children" дээр аваачвал насаар нь ангилж харуулна.
 - Хүүхэд 18 нас хүрээд ажилд орно. Боломжтой бол эцэг эсвэл эхийнхээ ажилд орно.
 - Дайчны хүүхэд combat 1-4 түвшинтэй эхэлнэ.
+- Ноёнтны тариачин эсвэл дайчнаас төрсөн хүүхдийн нэр 18 нас хүртэл газрын
+  зураг дээр доор нь гарахгүй. Хоёр ноёнтны хүүхдийн нэр хэвээр гарна.
 - Хөгшин тариачин нас барах хүртлээ ажиллана.
 - 60 хүрсэн дайчин ахмад дайчин (Veteran) болно: цалин, хоол нь хэвээр, гэртээ
   амьдарч, тулаан, харуул, бэлтгэлд оролцохгүй. Нэг ахмад бүр бусдын бэлтгэлийг
